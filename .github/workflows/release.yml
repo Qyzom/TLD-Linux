@@ -1,0 +1,137 @@
+name: Release & CI
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Check, Clippy & Test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install GTK4 & Libadwaita dev packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev pkg-config build-essential
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        run: cargo test
+
+  build-linux-x86_64:
+    name: Build Linux x86_64 (AppImage, DEB, RPM)
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev pkg-config build-essential dpkg-dev rpm file wget
+      - name: Build release binary
+        run: cargo build --release --locked
+      - name: Package AppImage, DEB and RPM
+        shell: bash
+        run: |
+          RAW_VER="${GITHUB_REF_NAME#v}"
+          if [ -z "$RAW_VER" ] || [ "$RAW_VER" = "main" ]; then
+            VERSION=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f 2)
+          else
+            VERSION="$RAW_VER"
+          fi
+
+          chmod +x packaging/linux/build_appimage.sh packaging/deb/build_deb.sh
+          ./packaging/linux/build_appimage.sh "$VERSION" "x86_64"
+
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
+          chmod +x appimagetool
+          ./appimagetool --appimage-extract
+          ARCH=x86_64 ./squashfs-root/AppRun --no-appstream target/AppDir "TLD-Linux-${VERSION}-x86_64.AppImage"
+
+          ./packaging/deb/build_deb.sh "$VERSION" "amd64"
+
+          cargo install cargo-generate-rpm --locked
+          cargo-generate-rpm --auto-req disabled -o "TLD-Linux-${VERSION}-1.x86_64.rpm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: |
+            TLD-Linux-*-x86_64.AppImage
+            tld-linux_*_amd64.deb
+            TLD-Linux-*-1.x86_64.rpm
+
+  build-linux-aarch64:
+    name: Build Linux aarch64 (AppImage, DEB, RPM)
+    needs: test
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev pkg-config build-essential dpkg-dev rpm file wget
+      - name: Build release binary
+        run: cargo build --release --locked
+      - name: Package AppImage, DEB and RPM
+        shell: bash
+        run: |
+          RAW_VER="${GITHUB_REF_NAME#v}"
+          if [ -z "$RAW_VER" ] || [ "$RAW_VER" = "main" ]; then
+            VERSION=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f 2)
+          else
+            VERSION="$RAW_VER"
+          fi
+
+          chmod +x packaging/linux/build_appimage.sh packaging/deb/build_deb.sh
+          ./packaging/linux/build_appimage.sh "$VERSION" "aarch64"
+
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-aarch64.AppImage -O appimagetool
+          chmod +x appimagetool
+          ./appimagetool --appimage-extract
+          ARCH=aarch64 ./squashfs-root/AppRun --no-appstream target/AppDir "TLD-Linux-${VERSION}-aarch64.AppImage"
+
+          ./packaging/deb/build_deb.sh "$VERSION" "arm64"
+
+          cargo install cargo-generate-rpm --locked
+          cargo-generate-rpm --auto-req disabled -o "TLD-Linux-${VERSION}-1.aarch64.rpm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64
+          path: |
+            TLD-Linux-*-aarch64.AppImage
+            tld-linux_*_arm64.deb
+            TLD-Linux-*-1.aarch64.rpm
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-linux-x86_64, build-linux-aarch64]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/linux-x86_64/*
+            artifacts/linux-aarch64/*

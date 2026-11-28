@@ -1,0 +1,251 @@
+use std::fs;
+use std::io::Write;
+use tempfile::TempDir;
+use tld_linux::core::config::{AppConfig, InstalledModRecord};
+use tld_linux::core::mods::{
+    canonical_dll_name, install_local_mod, remove_mod, scan_installed_mods, set_mod_enabled,
+};
+use tld_linux::core::patcher::{
+    check_loader_status, detect_game_version, required_loader_files, safe_extract_zip,
+    LoaderStatus, PatcherMeta,
+};
+use tld_linux::core::steam::{
+    find_tld_in_steam_root, has_winhttp_launch_option, parse_appmanifest_installdir,
+    parse_library_folders,
+};
+use tld_linux::core::workshop::{collect_categories, parse_modlist_json};
+
+#[test]
+fn test_parse_library_folders_modern_and_legacy() {
+    let vdf = r#"
+"libraryfolders"
+{
+    "0"
+    {
+        "path"      "/home/user/.local/share/Steam"
+        "label"     ""
+    }
+    "1"
+    {
+        "path"      "/mnt/games/SteamLibrary"
+    }
+}
+"#;
+    let libs = parse_library_folders(vdf);
+    assert_eq!(libs.len(), 2);
+    assert_eq!(libs[0].to_string_lossy(), "/home/user/.local/share/Steam");
+    assert_eq!(libs[1].to_string_lossy(), "/mnt/games/SteamLibrary");
+}
+
+#[test]
+fn test_parse_appmanifest_and_find_tld() {
+    let tmp = TempDir::new().unwrap();
+    let steam_root = tmp.path().join("Steam");
+    let lib2 = tmp.path().join("Lib2");
+    fs::create_dir_all(steam_root.join("steamapps")).unwrap();
+    fs::create_dir_all(lib2.join("steamapps/common/The Long Drive/TheLongDrive_Data")).unwrap();
+    fs::write(
+        lib2.join("steamapps/common/The Long Drive/TheLongDrive.exe"),
+        b"MZ",
+    )
+    .unwrap();
+
+    let vdf = format!(
+        "\"libraryfolders\"\n{{\n  \"0\" {{ \"path\" \"{}\" }}\n  \"1\" {{ \"path\" \"{}\" }}\n}}",
+        steam_root.display(),
+        lib2.display()
+    );
+    fs::write(steam_root.join("steamapps/libraryfolders.vdf"), vdf).unwrap();
+
+    let acf = r#"
+"AppState"
+{
+    "appid"         "1017180"
+    "name"          "The Long Drive"
+    "installdir"    "The Long Drive"
+}
+"#;
+    assert_eq!(
+        parse_appmanifest_installdir(acf).as_deref(),
+        Some("The Long Drive")
+    );
+    fs::write(lib2.join("steamapps/appmanifest_1017180.acf"), acf).unwrap();
+
+    let found = find_tld_in_steam_root(&steam_root).expect("should find TLD in second library");
+    assert_eq!(found.0, lib2.join("steamapps/common/The Long Drive"));
+    assert_eq!(
+        found.1,
+        lib2.join("steamapps/compatdata/1017180/pfx/drive_c/users/steamuser/Documents/TheLongDrive")
+    );
+}
+
+#[test]
+fn test_has_winhttp_launch_option() {
+    let cfg_ok = r#"
+"UserLocalConfigStore"
+{
+    "Software"
+    {
+        "Valve"
+        {
+            "Steam"
+            {
+                "apps"
+                {
+                    "1017180"
+                    {
+                        "LaunchOptions" "WINEDLLOVERRIDES=\"winhttp=n,b\" %command%"
+                    }
+                }
+            }
+        }
+    }
+}
+"#;
+    assert!(has_winhttp_launch_option(cfg_ok));
+
+    let cfg_missing = r#"
+"UserLocalConfigStore"
+{
+    "Software" { "Valve" { "Steam" { "apps" { "1017180" { "LastPlayed" "123" } } } } }
+}
+"#;
+    assert!(!has_winhttp_launch_option(cfg_missing));
+}
+
+#[test]
+fn test_loader_status_and_game_version() {
+    let tmp = TempDir::new().unwrap();
+    let game = tmp.path().join("The Long Drive");
+    let prefix = tmp.path().join("TheLongDrive");
+    fs::create_dir_all(game.join("TheLongDrive_Data/Managed")).unwrap();
+    fs::create_dir_all(prefix.join("Mods")).unwrap();
+    fs::write(
+        game.join("TheLongDrive_Data/news.txt"),
+        "Welcome!\nv2024.10.22:\n- Fixes\n",
+    )
+    .unwrap();
+
+    assert_eq!(detect_game_version(&game).as_deref(), Some("v2024.10.22"));
+    assert_eq!(
+        check_loader_status(&game, Some(&prefix)),
+        LoaderStatus::NotInstalled
+    );
+
+    // Partial install -> NeedsRepair
+    fs::write(game.join("winhttp.dll"), b"dll").unwrap();
+    match check_loader_status(&game, Some(&prefix)) {
+        LoaderStatus::NeedsRepair { missing } => {
+            assert!(!missing.is_empty());
+            assert!(!missing.contains(&"winhttp.dll".to_string()));
+        }
+        other => panic!("Expected NeedsRepair, got {other:?}"),
+    }
+
+    // Complete install
+    for (_, p) in required_loader_files(&game) {
+        fs::write(p, b"ok").unwrap();
+    }
+    let meta = PatcherMeta {
+        game_version: "v2024.10.22".to_string(),
+        installed_at: "2026-01-01T00:00:00Z".to_string(),
+    };
+    fs::write(
+        prefix.join("Mods/patcher.tldlinux.json"),
+        serde_json::to_string(&meta).unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        check_loader_status(&game, Some(&prefix)),
+        LoaderStatus::Installed {
+            game_version: Some("v2024.10.22".to_string())
+        }
+    );
+
+    // Game version changed
+    fs::write(
+        game.join("TheLongDrive_Data/news.txt"),
+        "v2025.01.01:\n- Update\n",
+    )
+    .unwrap();
+    assert_eq!(
+        check_loader_status(&game, Some(&prefix)),
+        LoaderStatus::GameVersionChanged {
+            installed_for: "v2024.10.22".to_string(),
+            current: "v2025.01.01".to_string(),
+        }
+    );
+}
+
+#[test]
+fn test_safe_extract_zip_blocks_zipslip() {
+    let mut buf = Vec::new();
+    {
+        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+        let opts = zip::write::SimpleFileOptions::default();
+        zw.start_file("../evil.dll", opts).unwrap();
+        zw.write_all(b"bad").unwrap();
+        zw.finish().unwrap();
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let res = safe_extract_zip(&buf, tmp.path());
+    assert!(res.is_err(), "ZipSlip traversal must be rejected");
+}
+
+#[test]
+fn test_modlist_json_and_mod_lifecycle() {
+    let raw = "\u{feff}{\"Mods\":[{\"Name\":\"Turbo\",\"Version\":\"1.2\",\"Author\":\"Runden\",\"Description\":\"Adds turbo\",\"Date\":\"01/01/2025\",\"Link\":\"https://example.com/Turbo.dll\",\"PictureLink\":\"\",\"FileName\":\"Turbo.dll\",\"Category\":\"Engine\",\"Changelog\":\"v1.2\",\"Dependency\":\"\"}]}";
+    let mods = parse_modlist_json(raw).unwrap();
+    assert_eq!(mods.len(), 1);
+    assert_eq!(mods[0].name, "Turbo");
+    assert_eq!(collect_categories(&mods), vec!["All", "Engine"]);
+
+    let tmp = TempDir::new().unwrap();
+    let prefix = tmp.path().join("TheLongDrive");
+    let local_src = tmp.path().join("MyMod.dll");
+    fs::write(&local_src, b"PE").unwrap();
+
+    let mut cfg = AppConfig::default();
+    let added = install_local_mod(&local_src, &prefix, &mut cfg).unwrap();
+    assert_eq!(added, "MyMod.dll");
+
+    cfg.installed_mods.insert(
+        "Turbo.dll".to_string(),
+        InstalledModRecord {
+            file_name: "Turbo.dll".to_string(),
+            name: "Turbo".to_string(),
+            version: "1.0".to_string(),
+            installed_at: String::new(),
+            enabled: true,
+        },
+    );
+    fs::write(prefix.join("Mods/Turbo.dll"), b"PE").unwrap();
+
+    let scanned = scan_installed_mods(&prefix, &cfg, &mods);
+    assert_eq!(scanned.len(), 2);
+    let turbo = scanned.iter().find(|m| m.file_name == "Turbo.dll").unwrap();
+    assert!(turbo.update_available);
+    assert!(turbo.enabled);
+
+    // Disable Turbo
+    let disabled_path = set_mod_enabled(&turbo.actual_path, false, &mut cfg).unwrap();
+    assert_eq!(
+        disabled_path.file_name().unwrap().to_str().unwrap(),
+        "Turbo.dll.disabled"
+    );
+    assert_eq!(canonical_dll_name("Turbo.dll.disabled").as_deref(), Some("Turbo.dll"));
+
+    // Re-enable Turbo
+    let enabled_path = set_mod_enabled(&disabled_path, true, &mut cfg).unwrap();
+    assert_eq!(
+        enabled_path.file_name().unwrap().to_str().unwrap(),
+        "Turbo.dll"
+    );
+
+    // Remove Turbo
+    remove_mod(&enabled_path, &mut cfg).unwrap();
+    assert!(!enabled_path.exists());
+    assert!(!cfg.installed_mods.contains_key("Turbo.dll"));
+}

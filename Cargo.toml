@@ -1,0 +1,43 @@
+[package]
+name = "tld-linux"
+version = "1.0.0"
+edition = "2021"
+description = "Native Linux GTK4/Libadwaita mod loader and workshop manager for The Long Drive"
+license = "GPL-3.0-only"
+repository = "https://github.com/Qyzom/TLD-Linux"
+readme = "README.md"
+
+[[bin]]
+name = "tld-linux"
+path = "src/main.rs"
+
+[dependencies]
+gtk = { version = "0.9", package = "gtk4", features = ["v4_12"] }
+adw = { version = "0.7", package = "libadwaita", features = ["v1_5"] }
+gio = "0.20"
+glib = "0.20"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "blocking"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+keyvalues-parser = "0.2"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+directories = "6.0"
+anyhow = "1.0"
+thiserror = "2.0"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[dev-dependencies]
+tempfile = "3.14"
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/tld-linux", dest = "/usr/bin/tld-linux", mode = "755" },
+    { source = "packaging/linux/tld-linux.desktop", dest = "/usr/share/applications/io.github.qyzom.TldLinux.desktop", mode = "644" },
+    { source = "assets/icons/tld-linux.svg", dest = "/usr/share/icons/hicolor/scalable/apps/io.github.qyzom.TldLinux.svg", mode = "644" },
+]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

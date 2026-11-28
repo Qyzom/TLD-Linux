@@ -1,0 +1,9 @@
+/target
+Cargo.lock
+*.AppImage
+*.deb
+*.rpm
+*.tar.gz
+.DS_Store
+squashfs-root/
+AppDir/

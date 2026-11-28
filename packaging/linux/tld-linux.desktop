@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TLD-Linux
+Comment=Native Linux mod loader and workshop manager for The Long Drive
+Exec=tld-linux
+Icon=io.github.qyzom.TldLinux
+Terminal=false
+Categories=Game;Utility;
+StartupNotify=true
