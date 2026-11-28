@@ -406,10 +406,12 @@ fn open_mod_info_dialog(
     box_body.set_margin_end(16);
 
     let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    let (preview_frame, preview_pic) = make_framed_preview(220, 180);
+    hero_box.set_hexpand(true);
+    let (preview_frame, preview_pic) = make_framed_preview(260, 260);
 
     let info_group = adw::PreferencesGroup::new();
     info_group.set_hexpand(true);
+    info_group.set_halign(gtk::Align::Fill);
     let file_row = adw::ActionRow::builder()
         .title("File")
         .subtitle(glib::markup_escape_text(&entry.file_name))
@@ -491,7 +493,7 @@ fn open_mod_info_dialog(
                 move || fetch_image_cached(&client, &url, cache_dir.as_deref()),
                 move |res| {
                     if let Ok(bytes) = res {
-                        set_preview_bytes(&frame_c, &pic_c, &bytes, 230, 210);
+                        set_preview_bytes(&frame_c, &pic_c, &bytes, 260, 260);
                     }
                 },
             );

@@ -230,10 +230,33 @@ pub fn uninstall_loader(
     Ok(())
 }
 
+pub fn rewrite_to_pages_mirror(url: &str) -> Option<String> {
+    const RAW_PREFIX: &str = "https://gitlab.com/KolbenLP/WorkshopTLDMods/-/raw/WorkshopDatabase8.6/";
+    let rest = url.strip_prefix(RAW_PREFIX)?;
+    let clean = rest.split('?').next().unwrap_or(rest);
+    Some(format!("https://kolbenlp.gitlab.io/WorkshopTLDMods/{clean}"))
+}
+
 pub fn download_bytes_with_progress<F>(
     client: &reqwest::blocking::Client,
     url: &str,
     mut on_progress: F,
+) -> Result<Vec<u8>>
+where
+    F: FnMut(Option<f64>),
+{
+    if let Some(mirror) = rewrite_to_pages_mirror(url) {
+        if let Ok(bytes) = download_bytes_single(client, &mirror, &mut on_progress) {
+            return Ok(bytes);
+        }
+    }
+    download_bytes_single(client, url, &mut on_progress)
+}
+
+fn download_bytes_single<F>(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    on_progress: &mut F,
 ) -> Result<Vec<u8>>
 where
     F: FnMut(Option<f64>),

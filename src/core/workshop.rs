@@ -1,3 +1,4 @@
+use crate::core::patcher::download_bytes_with_progress;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -88,9 +89,9 @@ fn fetch_list(
     url: &str,
     cache_file: Option<std::path::PathBuf>,
 ) -> Result<Vec<WorkshopMod>> {
-    match client.get(url).send().and_then(|r| r.error_for_status()) {
-        Ok(resp) => {
-            let text = resp.text()?;
+    match download_bytes_with_progress(client, url, |_| {}) {
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes).into_owned();
             let parsed = parse_modlist_json(&text)?;
             if let Some(path) = cache_file {
                 if let Some(parent) = path.parent() {
@@ -150,12 +151,7 @@ pub fn fetch_image_cached(
         }
     }
 
-    let bytes = client
-        .get(url)
-        .send()?
-        .error_for_status()?
-        .bytes()?
-        .to_vec();
+    let bytes = download_bytes_with_progress(client, url, |_| {})?;
 
     if let Some(dir) = cache_dir {
         let img_dir = dir.join("images");

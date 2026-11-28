@@ -7,8 +7,8 @@ use tld_linux::core::mods::{
     parse_modpack_txt, remove_mod, save_local_modpack, scan_installed_mods, set_mod_enabled,
 };
 use tld_linux::core::patcher::{
-    check_loader_status, detect_game_version, required_loader_files, safe_extract_zip,
-    LoaderStatus, PatcherMeta,
+    check_loader_status, detect_game_version, required_loader_files, rewrite_to_pages_mirror,
+    safe_extract_zip, LoaderStatus, PatcherMeta,
 };
 use tld_linux::core::steam::{
     find_tld_in_steam_root, has_winhttp_launch_option, parse_appmanifest_beta_key,
@@ -290,4 +290,13 @@ fn test_beta_branch_detection_and_local_modpacks() {
 
     delete_local_modpack(&prefix, &packs[0].file_name).unwrap();
     assert!(list_local_modpacks(&prefix).is_empty());
+
+    assert_eq!(
+        rewrite_to_pages_mirror(
+            "https://gitlab.com/KolbenLP/WorkshopTLDMods/-/raw/WorkshopDatabase8.6/Modpacks/vanillaen.txt?inline=false"
+        )
+        .as_deref(),
+        Some("https://kolbenlp.gitlab.io/WorkshopTLDMods/Modpacks/vanillaen.txt")
+    );
+    assert_eq!(rewrite_to_pages_mirror("https://example.com/a.dll"), None);
 }
