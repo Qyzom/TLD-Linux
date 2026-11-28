@@ -314,7 +314,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 )
             };
             let (Some(gp), Some(pp)) = (game_path, prefix_path) else {
-                state.borrow().show_toast("Game or prefix path is missing");
+                state.borrow_mut().show_toast("Game or prefix path is missing");
                 return;
             };
             install_btn_ref.set_sensitive(false);
@@ -407,7 +407,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let clipboard = display.clipboard();
             clipboard.set_text(RECOMMENDED_LAUNCH_OPTIONS);
             state
-                .borrow()
+                .borrow_mut()
                 .show_toast("Launch options copied to clipboard");
         });
     }

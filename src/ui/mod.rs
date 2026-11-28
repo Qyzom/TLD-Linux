@@ -30,6 +30,7 @@ pub struct AppState {
     pub http: reqwest::blocking::Client,
     pub cache_dir: Option<PathBuf>,
     pub toast_overlay: adw::ToastOverlay,
+    active_toast: Option<adw::Toast>,
     refresh_hooks: Vec<Rc<dyn Fn()>>,
 }
 
@@ -100,6 +101,7 @@ impl AppState {
             http,
             cache_dir,
             toast_overlay,
+            active_toast: None,
             refresh_hooks: Vec::new(),
         }))
     }
@@ -121,10 +123,14 @@ impl AppState {
         }
     }
 
-    pub fn show_toast(&self, msg: &str) {
+    pub fn show_toast(&mut self, msg: &str) {
+        if let Some(prev) = self.active_toast.take() {
+            prev.dismiss();
+        }
         let toast = adw::Toast::new(msg);
-        toast.set_timeout(3);
-        self.toast_overlay.add_toast(toast);
+        toast.set_timeout(2);
+        self.toast_overlay.add_toast(toast.clone());
+        self.active_toast = Some(toast);
     }
 
     pub fn redetect(&mut self) {

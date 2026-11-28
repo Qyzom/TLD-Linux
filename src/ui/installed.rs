@@ -386,8 +386,8 @@ fn open_mod_info_dialog(
 
     let dialog = adw::Dialog::builder()
         .title(&entry.display_name)
-        .content_width(560)
-        .content_height(520)
+        .content_width(640)
+        .content_height(460)
         .build();
 
     let toolbar = adw::ToolbarView::new();
@@ -399,19 +399,21 @@ fn open_mod_info_dialog(
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .build();
 
-    let box_body = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    let box_body = gtk::Box::new(gtk::Orientation::Vertical, 16);
     box_body.set_margin_top(16);
     box_body.set_margin_bottom(16);
     box_body.set_margin_start(16);
     box_body.set_margin_end(16);
 
-    let (preview_frame, preview_pic) = make_framed_preview(300, 165);
-    box_body.append(&preview_frame);
+    let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    let (preview_frame, preview_pic) = make_framed_preview(220, 180);
 
     let info_group = adw::PreferencesGroup::new();
+    info_group.set_hexpand(true);
     let file_row = adw::ActionRow::builder()
         .title("File")
         .subtitle(glib::markup_escape_text(&entry.file_name))
+        .subtitle_lines(1)
         .build();
     let ver_row = adw::ActionRow::builder()
         .title("Version")
@@ -422,6 +424,7 @@ fn open_mod_info_dialog(
                 .or(entry.latest_version.as_deref())
                 .unwrap_or("local"),
         ))
+        .subtitle_lines(1)
         .build();
     let state_row = adw::ActionRow::builder()
         .title("State")
@@ -439,31 +442,33 @@ fn open_mod_info_dialog(
             } else {
                 &wm.author
             }))
+            .subtitle_lines(1)
             .build();
         let cat_row = adw::ActionRow::builder()
             .title("Category")
             .subtitle(glib::markup_escape_text(wm.normalized_category()))
+            .subtitle_lines(1)
             .build();
         info_group.add(&author_row);
         info_group.add(&cat_row);
     }
 
-    box_body.append(&info_group);
+    hero_box.append(&preview_frame);
+    hero_box.append(&info_group);
+    box_body.append(&hero_box);
 
     if let Some(ref wm) = catalog_match {
         if !wm.description.trim().is_empty() {
-            let desc_group = adw::PreferencesGroup::builder()
-                .title("Description")
-                .build();
+            let desc_group = adw::PreferencesGroup::new();
             let desc_label = gtk::Label::builder()
                 .label(wm.description.trim())
                 .xalign(0.0)
                 .wrap(true)
                 .selectable(true)
-                .margin_top(10)
-                .margin_bottom(10)
-                .margin_start(12)
-                .margin_end(12)
+                .margin_top(12)
+                .margin_bottom(12)
+                .margin_start(14)
+                .margin_end(14)
                 .build();
             let card = gtk::ListBox::builder()
                 .selection_mode(gtk::SelectionMode::None)
@@ -486,7 +491,7 @@ fn open_mod_info_dialog(
                 move || fetch_image_cached(&client, &url, cache_dir.as_deref()),
                 move |res| {
                     if let Ok(bytes) = res {
-                        set_preview_bytes(&frame_c, &pic_c, &bytes, 260, 175);
+                        set_preview_bytes(&frame_c, &pic_c, &bytes, 230, 210);
                     }
                 },
             );

@@ -538,25 +538,28 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             editor_box.set_visible(true);
             name_entry.set_text(&pack.name);
 
-            let mut set = BTreeSet::new();
+            let mut set_lower = BTreeSet::new();
             for m in &pack.mods {
-                set.insert(m.clone());
+                set_lower.insert(m.to_ascii_lowercase());
             }
-            *checked_mods.borrow_mut() = set.clone();
-
-            // Merge pack mods + installed mods + workshop mods so user can add/remove freely
-            let mut candidates: BTreeSet<String> = set.clone();
+            let mut set = BTreeSet::new();
+            let mut candidates: BTreeSet<String> = BTreeSet::new();
             {
                 let st = state.borrow();
                 for im in &st.installed_mods {
                     candidates.insert(im.file_name.clone());
-                }
-                for wm in &st.workshop_mods {
-                    if !wm.file_name.is_empty() {
-                        candidates.insert(wm.file_name.clone());
+                    if set_lower.contains(&im.file_name.to_ascii_lowercase()) {
+                        set.insert(im.file_name.clone());
                     }
                 }
             }
+            for m in &pack.mods {
+                if !candidates.iter().any(|c| c.eq_ignore_ascii_case(m)) {
+                    candidates.insert(m.clone());
+                    set.insert(m.clone());
+                }
+            }
+            *checked_mods.borrow_mut() = set.clone();
 
             for file_name in candidates {
                 let row = adw::ActionRow::builder()
@@ -828,7 +831,7 @@ fn open_create_modpack_dialog(
         let name = name_entry.text().to_string();
         let pp = state_c.borrow().discovery.prefix_user_path.clone();
         let Some(pp) = pp else {
-            state_c.borrow().show_toast("Prefix path not configured");
+            state_c.borrow_mut().show_toast("Prefix path not configured");
             return;
         };
         match save_local_modpack(&pp, &name, &installed_enabled) {
@@ -844,8 +847,9 @@ fn open_create_modpack_dialog(
                 dialog_c.close();
             }
             Err(e) => {
-                state_c.borrow_mut().log(format!("Create modpack error: {e:#}"));
-                state_c.borrow().show_toast("Failed to create modpack");
+                let mut st = state_c.borrow_mut();
+                st.log(format!("Create modpack error: {e:#}"));
+                st.show_toast("Failed to create modpack");
             }
         }
     });

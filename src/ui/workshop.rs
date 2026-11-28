@@ -103,15 +103,17 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
     // Compact preview + metadata card side by side
     let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    let (preview_frame, preview_picture) = make_framed_preview(240, 150);
+    hero_box.set_hexpand(true);
+    let (preview_frame, preview_picture) = make_framed_preview(240, 175);
 
     let meta_group = adw::PreferencesGroup::new();
     meta_group.set_hexpand(true);
-    let author_row = adw::ActionRow::builder().title("Author").build();
-    let version_row = adw::ActionRow::builder().title("Version").build();
-    let category_row = adw::ActionRow::builder().title("Category").build();
-    let date_row = adw::ActionRow::builder().title("Updated").build();
-    let dep_row = adw::ActionRow::builder().title("Dependencies").build();
+    meta_group.set_halign(gtk::Align::Fill);
+    let author_row = adw::ActionRow::builder().title("Author").subtitle_lines(1).build();
+    let version_row = adw::ActionRow::builder().title("Version").subtitle_lines(1).build();
+    let category_row = adw::ActionRow::builder().title("Category").subtitle_lines(1).build();
+    let date_row = adw::ActionRow::builder().title("Updated").subtitle_lines(1).build();
+    let dep_row = adw::ActionRow::builder().title("Dependencies").subtitle_lines(1).build();
     dep_row.set_visible(false);
 
     meta_group.add(&author_row);
@@ -313,10 +315,14 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let search_entry = search_entry.clone();
         let category_dropdown = category_dropdown.clone();
         let list_box = list_box.clone();
+        let left_scroll = left_scroll.clone();
         let filtered_mods = Rc::clone(&filtered_mods);
         let selected_mod = Rc::clone(&selected_mod);
 
         Rc::new(move || {
+            let saved_scroll = left_scroll.vadjustment().value();
+            let prev_selected_name = selected_mod.borrow().as_ref().map(|m| m.name.clone());
+
             while let Some(child) = list_box.first_child() {
                 list_box.remove(&child);
             }
@@ -349,7 +355,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 filtered.push(m.clone());
             }
 
-            for m in &filtered {
+            let mut reselect_idx: Option<i32> = None;
+            for (i, m) in filtered.iter().enumerate() {
+                if prev_selected_name.as_deref() == Some(&m.name) {
+                    reselect_idx = Some(i as i32);
+                }
                 let is_installed = st.installed_mods.iter().any(|im| {
                     im.file_name.eq_ignore_ascii_case(&m.file_name)
                         || im.display_name.eq_ignore_ascii_case(&m.name)
@@ -368,11 +378,20 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             }
 
             *filtered_mods.borrow_mut() = filtered;
-            if selected_mod.borrow().is_none() {
+            if let Some(idx) = reselect_idx {
+                if let Some(row) = list_box.row_at_index(idx) {
+                    list_box.select_row(Some(&row));
+                }
+            } else if selected_mod.borrow().is_none() {
                 if let Some(first_row) = list_box.row_at_index(0) {
                     list_box.select_row(Some(&first_row));
                 }
             }
+
+            let scroll_c = left_scroll.clone();
+            glib::idle_add_local_once(move || {
+                scroll_c.vadjustment().set_value(saved_scroll);
+            });
         })
     };
 
@@ -447,7 +466,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 )
             };
             let Some(pp) = prefix else {
-                state.borrow().show_toast("Proton prefix path not found");
+                state.borrow_mut().show_toast("Proton prefix path not found");
                 return;
             };
 

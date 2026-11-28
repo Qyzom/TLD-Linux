@@ -497,10 +497,18 @@ where
     // Standard .txt modpack manifest (one .dll filename per line)
     let raw = String::from_utf8_lossy(&bytes).into_owned();
     let target_name = format!("{}.txt", sanitize_folder_name(&modpack.name));
-    fs::write(mp_dir.join(&target_name), raw.as_bytes())?;
-
     let mod_files = parse_modpack_txt(&raw);
-    apply_mod_list(client, &mod_files, prefix_user_path, config, catalog, on_progress)
+    let (count, missing, actual_dlls) =
+        apply_mod_list_inner(client, &mod_files, prefix_user_path, config, catalog, on_progress)?;
+
+    let mut saved_list = actual_dlls;
+    for m in &missing {
+        if !saved_list.iter().any(|x| x.eq_ignore_ascii_case(m)) {
+            saved_list.push(m.clone());
+        }
+    }
+    fs::write(mp_dir.join(&target_name), saved_list.join("\n") + "\n")?;
+    Ok((count, missing))
 }
 
 pub fn apply_mod_list<F>(
@@ -509,8 +517,24 @@ pub fn apply_mod_list<F>(
     prefix_user_path: &Path,
     config: &mut AppConfig,
     catalog: &[WorkshopMod],
-    mut on_progress: F,
+    on_progress: F,
 ) -> Result<(usize, Vec<String>)>
+where
+    F: FnMut(f64, &str),
+{
+    let (count, missing, _) =
+        apply_mod_list_inner(client, mod_files, prefix_user_path, config, catalog, on_progress)?;
+    Ok((count, missing))
+}
+
+fn apply_mod_list_inner<F>(
+    client: &reqwest::blocking::Client,
+    mod_files: &[String],
+    prefix_user_path: &Path,
+    config: &mut AppConfig,
+    catalog: &[WorkshopMod],
+    mut on_progress: F,
+) -> Result<(usize, Vec<String>, Vec<String>)>
 where
     F: FnMut(f64, &str),
 {
@@ -539,21 +563,23 @@ where
     let total = mod_files.len().max(1);
     let mut installed_count = 0usize;
     let mut missing = Vec::new();
+    let mut actual_dlls = Vec::new();
 
     for (idx, file_entry) in mod_files.iter().enumerate() {
         let frac = (idx as f64 + 0.5) / total as f64;
         on_progress(frac, file_entry);
 
-        // If disabled locally, enable it directly
         let disabled = m_dir.join(format!("{file_entry}.disabled"));
         let enabled = m_dir.join(file_entry);
         if enabled.exists() {
             installed_count += 1;
+            actual_dlls.push(file_entry.clone());
             continue;
         }
         if disabled.exists() {
             let _ = set_mod_enabled(&disabled, true, config);
             installed_count += 1;
+            actual_dlls.push(file_entry.clone());
             continue;
         }
 
@@ -571,8 +597,19 @@ where
                     .unwrap_or(false)
                 || m.name.eq_ignore_ascii_case(stem)
         }) {
+            let before: HashSet<String> = config.installed_mods.keys().cloned().collect();
             if install_workshop_mod(client, wm, prefix_user_path, config, catalog).is_ok() {
                 installed_count += 1;
+                let mut added_any = false;
+                for k in config.installed_mods.keys() {
+                    if !before.contains(k) {
+                        actual_dlls.push(k.clone());
+                        added_any = true;
+                    }
+                }
+                if !added_any {
+                    actual_dlls.push(file_entry.clone());
+                }
             } else {
                 missing.push(file_entry.clone());
             }
@@ -582,7 +619,7 @@ where
     }
 
     on_progress(1.0, "Done");
-    Ok((installed_count, missing))
+    Ok((installed_count, missing, actual_dlls))
 }
 
 fn sanitized_file_name(file_name: &str, link: &str) -> Result<String> {
