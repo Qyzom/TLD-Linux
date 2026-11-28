@@ -44,8 +44,13 @@ fn ensure_icon_registered() {
     {
         let icon_dir = data_dir.join("icons/hicolor/scalable/apps");
         let icon_path = icon_dir.join("io.github.qyzom.TldLinux.svg");
-        if !icon_path.exists() && std::fs::create_dir_all(&icon_dir).is_ok() {
-            let _ = std::fs::write(&icon_path, APP_ICON_SVG);
+        if std::fs::create_dir_all(&icon_dir).is_ok() {
+            let needs_write = std::fs::read(&icon_path)
+                .map(|existing| existing != APP_ICON_SVG)
+                .unwrap_or(true);
+            if needs_write {
+                let _ = std::fs::write(&icon_path, APP_ICON_SVG);
+            }
         }
         if let Some(display) = gtk::gdk::Display::default() {
             let theme = gtk::IconTheme::for_display(&display);

@@ -19,8 +19,12 @@
 
 <br/><br/>
 
+<img src="images/installed.png" alt="Installed Mods" width="375"/>
 <img src="images/modpacks.png" alt="Modpacks Manager" width="375"/>
-<img src="images/settings.png" alt="Loader & Settings" width="375"/>
+
+<br/><br/>
+
+<img src="images/settings.png" alt="Loader & Settings" width="760"/>
 
 </div>
 

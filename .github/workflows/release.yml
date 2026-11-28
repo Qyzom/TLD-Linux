@@ -67,6 +67,8 @@ jobs:
 
           cargo install cargo-generate-rpm --locked
           cargo-generate-rpm --auto-req disabled -o "TLD-Linux-${VERSION}-1.x86_64.rpm"
+
+          tar -czf "TLD-Linux-${VERSION}-x86_64.tar.gz" -C target/release tld-linux
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
@@ -74,6 +76,7 @@ jobs:
             TLD-Linux-*-x86_64.AppImage
             tld-linux_*_amd64.deb
             TLD-Linux-*-1.x86_64.rpm
+            TLD-Linux-*-x86_64.tar.gz
 
   build-linux-aarch64:
     name: Build Linux aarch64 (AppImage, DEB, RPM)
@@ -111,6 +114,8 @@ jobs:
 
           cargo install cargo-generate-rpm --locked
           cargo-generate-rpm --auto-req disabled -o "TLD-Linux-${VERSION}-1.aarch64.rpm"
+
+          tar -czf "TLD-Linux-${VERSION}-aarch64.tar.gz" -C target/release tld-linux
       - uses: actions/upload-artifact@v4
         with:
           name: linux-aarch64
@@ -118,6 +123,7 @@ jobs:
             TLD-Linux-*-aarch64.AppImage
             tld-linux_*_arm64.deb
             TLD-Linux-*-1.aarch64.rpm
+            TLD-Linux-*-aarch64.tar.gz
 
   release:
     name: Publish GitHub Release
@@ -168,11 +174,13 @@ jobs:
           print("#### Linux — x86_64 (Intel / AMD 64-bit)")
           print(f"- **AppImage (Portable):** `TLD-Linux-{ver}-x86_64.AppImage`")
           print(f"- **DEB Package:** `tld-linux_{ver}_amd64.deb` (Ubuntu, Debian, Linux Mint, Pop!_OS)")
-          print(f"- **RPM Package:** `TLD-Linux-{ver}-1.x86_64.rpm` (Fedora, RHEL, openSUSE)\n")
+          print(f"- **RPM Package:** `TLD-Linux-{ver}-1.x86_64.rpm` (Fedora, RHEL, openSUSE)")
+          print(f"- **Tarball:** `TLD-Linux-{ver}-x86_64.tar.gz`\n")
           print("#### Linux — aarch64 (ARM64)")
           print(f"- **AppImage (Portable ARM64):** `TLD-Linux-{ver}-aarch64.AppImage`")
           print(f"- **DEB Package (ARM64):** `tld-linux_{ver}_arm64.deb`")
-          print(f"- **RPM Package (ARM64):** `TLD-Linux-{ver}-1.aarch64.rpm`\n")
+          print(f"- **RPM Package (ARM64):** `TLD-Linux-{ver}-1.aarch64.rpm`")
+          print(f"- **Tarball (ARM64):** `TLD-Linux-{ver}-aarch64.tar.gz`\n")
           print("### Proton Launch Option\n")
           print("```text")
           print('WINEDLLOVERRIDES="winhttp=n,b" %command%')

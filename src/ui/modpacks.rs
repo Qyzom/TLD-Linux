@@ -772,28 +772,28 @@ fn open_create_modpack_dialog(
 ) {
     let dialog = adw::Dialog::builder()
         .title("Create Modpack")
-        .content_width(440)
-        .content_height(380)
+        .content_width(420)
+        .content_height(215)
         .build();
 
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
 
-    let box_body = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    box_body.set_margin_top(16);
-    box_body.set_margin_bottom(16);
+    let box_body = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    box_body.set_margin_top(12);
+    box_body.set_margin_bottom(14);
     box_body.set_margin_start(16);
     box_body.set_margin_end(16);
 
-    let group = adw::PreferencesGroup::builder()
-        .title("New Modpack")
-        .description("Pre-filled with your currently enabled mods")
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
         .build();
     let name_entry = adw::EntryRow::builder()
         .title("Modpack Name")
         .text("MyModpack")
         .build();
-    group.add(&name_entry);
+    list.append(&name_entry);
 
     let installed_enabled: Vec<String> = state
         .borrow()
@@ -803,17 +803,23 @@ fn open_create_modpack_dialog(
         .map(|m| m.file_name.clone())
         .collect();
 
+    let footer_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let count_label = gtk::Label::builder()
-        .label(format!("{} enabled mod(s) will be included", installed_enabled.len()))
+        .label(format!("{} enabled mod(s) included", installed_enabled.len()))
         .xalign(0.0)
+        .hexpand(true)
+        .valign(gtk::Align::Center)
         .css_classes(["dim-label"])
         .build();
 
     let create_btn = gtk::Button::builder()
         .label("Create")
         .css_classes(["suggested-action"])
-        .halign(gtk::Align::End)
+        .valign(gtk::Align::Center)
         .build();
+
+    footer_box.append(&count_label);
+    footer_box.append(&create_btn);
 
     let state_c = Rc::clone(state);
     let dialog_c = dialog.clone();
@@ -844,9 +850,8 @@ fn open_create_modpack_dialog(
         }
     });
 
-    box_body.append(&group);
-    box_body.append(&count_label);
-    box_body.append(&create_btn);
+    box_body.append(&list);
+    box_body.append(&footer_box);
 
     toolbar.set_content(Some(&box_body));
     dialog.set_child(Some(&toolbar));
