@@ -4,11 +4,11 @@ use crate::core::mods::{
 };
 use crate::core::workshop::{fetch_image_cached, WorkshopMod};
 use crate::ui::{
-    make_framed_preview, set_preview_texture, spawn_bg, spawn_bg_progress, AppState, BgMsg,
+    make_framed_preview, set_preview_bytes, spawn_bg, spawn_bg_progress, AppState, BgMsg,
     SmoothProgress,
 };
 use adw::prelude::*;
-use gtk::{gdk, gio};
+use gtk::gio;
 use std::cell::RefCell;
 use std::process::Command;
 use std::rc::Rc;
@@ -486,10 +486,7 @@ fn open_mod_info_dialog(
                 move || fetch_image_cached(&client, &url, cache_dir.as_deref()),
                 move |res| {
                     if let Ok(bytes) = res {
-                        let gbytes = glib::Bytes::from(&bytes);
-                        if let Ok(tex) = gdk::Texture::from_bytes(&gbytes) {
-                            set_preview_texture(&frame_c, &pic_c, &tex, 260, 175);
-                        }
+                        set_preview_bytes(&frame_c, &pic_c, &bytes, 260, 175);
                     }
                 },
             );

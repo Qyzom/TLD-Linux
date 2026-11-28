@@ -167,15 +167,8 @@ pub fn build_ui(app: &adw::Application) {
             .build(),
     );
 
-    let refresh_icon = gtk::Image::from_icon_name("view-refresh-symbolic");
-    let refresh_spinner = gtk::Spinner::new();
-    let refresh_stack = gtk::Stack::new();
-    refresh_stack.add_named(&refresh_icon, Some("idle"));
-    refresh_stack.add_named(&refresh_spinner, Some("busy"));
-    refresh_stack.set_visible_child_name("idle");
-
     let refresh_btn = gtk::Button::builder()
-        .child(&refresh_stack)
+        .icon_name("view-refresh-symbolic")
         .css_classes(["flat"])
         .tooltip_text("Refresh environment and workshop catalog")
         .build();
@@ -312,33 +305,19 @@ pub fn build_ui(app: &adw::Application) {
         });
     }
 
-    // Wire refresh button with non-blocking background discovery + spin animation
+    // Wire refresh button with non-blocking background discovery
     {
         let state = Rc::clone(&state);
         let refresh_btn_c = refresh_btn.clone();
-        let refresh_stack_c = refresh_stack.clone();
-        let refresh_spinner_c = refresh_spinner.clone();
         refresh_btn.connect_clicked(move |_| {
             state.borrow_mut().log("Refreshing environment and catalog...");
-            fetch_catalog_async(
-                &state,
-                Some((
-                    refresh_btn_c.clone(),
-                    refresh_stack_c.clone(),
-                    refresh_spinner_c.clone(),
-                )),
-                true,
-            );
+            fetch_catalog_async(&state, Some(refresh_btn_c.clone()), true);
         });
     }
 
     // Initial UI sync + async catalog load
     AppState::notify_ui(&state);
-    fetch_catalog_async(
-        &state,
-        Some((refresh_btn, refresh_stack, refresh_spinner)),
-        false,
-    );
+    fetch_catalog_async(&state, Some(refresh_btn), false);
 
     if let Some(dir) = std::env::var_os("TLD_SCREENSHOT_DIR").map(std::path::PathBuf::from) {
         schedule_screenshots(app.clone(), window.clone(), nav_list.clone(), dir);
@@ -401,14 +380,12 @@ fn schedule_screenshots(
 
 pub fn fetch_catalog_async(
     state: &Rc<RefCell<AppState>>,
-    spinner_ui: Option<(gtk::Button, gtk::Stack, gtk::Spinner)>,
+    refresh_btn: Option<gtk::Button>,
     also_redetect: bool,
 ) {
-    if let Some((ref btn, ref st, ref sp)) = spinner_ui {
+    if let Some(ref btn) = refresh_btn {
         btn.set_sensitive(false);
-        st.set_visible_child_name("busy");
-        sp.set_spinning(true);
-        sp.start();
+        btn.set_opacity(0.45);
     }
 
     let (client, cache_dir, cfg_steam, cfg_game, cfg_prefix) = {
@@ -439,9 +416,8 @@ pub fn fetch_catalog_async(
             (new_disc, mods_res, packs_res)
         },
         move |(new_disc, mods_res, packs_res)| {
-            if let Some((btn, st, sp)) = spinner_ui {
-                sp.stop();
-                st.set_visible_child_name("idle");
+            if let Some(btn) = refresh_btn {
+                btn.set_opacity(1.0);
                 btn.set_sensitive(true);
             }
             {

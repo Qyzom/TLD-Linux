@@ -226,10 +226,10 @@ where
 
 pub fn make_framed_preview(_width: i32, height: i32) -> (gtk::Frame, gtk::Picture) {
     let pic = gtk::Picture::builder()
-        .can_shrink(true)
-        .content_fit(gtk::ContentFit::Contain)
-        .height_request(height)
+        .can_shrink(false)
+        .content_fit(gtk::ContentFit::Fill)
         .hexpand(false)
+        .vexpand(false)
         .build();
     let frame = gtk::Frame::builder()
         .halign(gtk::Align::Start)
@@ -242,22 +242,46 @@ pub fn make_framed_preview(_width: i32, height: i32) -> (gtk::Frame, gtk::Pictur
     (frame, pic)
 }
 
-pub fn set_preview_texture(
+pub fn set_preview_bytes(
     frame: &gtk::Frame,
     pic: &gtk::Picture,
-    tex: &gtk::gdk::Texture,
+    bytes: &[u8],
     max_w: i32,
     max_h: i32,
 ) {
-    let w = tex.width().max(1) as f64;
-    let h = tex.height().max(1) as f64;
-    let scale = (max_w as f64 / w).min(max_h as f64 / h);
-    let target_w = (w * scale).round().max(1.0) as i32;
-    let target_h = (h * scale).round().max(1.0) as i32;
-    pic.set_size_request(target_w, target_h);
-    frame.set_size_request(target_w, target_h);
-    pic.set_paintable(Some(tex));
-    frame.set_visible(true);
+    use gtk::gdk_pixbuf::{prelude::PixbufLoaderExt, InterpType, PixbufLoader};
+
+    let loader = PixbufLoader::new();
+    if loader.write(bytes).is_ok() && loader.close().is_ok() {
+        if let Some(pb) = loader.pixbuf() {
+            let w = pb.width().max(1) as f64;
+            let h = pb.height().max(1) as f64;
+            let scale = (max_w as f64 / w).min(max_h as f64 / h);
+            let target_w = (w * scale).round().max(1.0) as i32;
+            let target_h = (h * scale).round().max(1.0) as i32;
+            if let Some(scaled) = pb.scale_simple(target_w, target_h, InterpType::Bilinear) {
+                let tex = gtk::gdk::Texture::for_pixbuf(&scaled);
+                pic.set_size_request(target_w, target_h);
+                frame.set_size_request(target_w, target_h);
+                pic.set_paintable(Some(&tex));
+                frame.set_visible(true);
+                return;
+            }
+        }
+    }
+
+    let gbytes = glib::Bytes::from(bytes);
+    if let Ok(tex) = gtk::gdk::Texture::from_bytes(&gbytes) {
+        let w = tex.width().max(1) as f64;
+        let h = tex.height().max(1) as f64;
+        let scale = (max_w as f64 / w).min(max_h as f64 / h);
+        let target_w = (w * scale).round().max(1.0) as i32;
+        let target_h = (h * scale).round().max(1.0) as i32;
+        pic.set_size_request(target_w, target_h);
+        frame.set_size_request(target_w, target_h);
+        pic.set_paintable(Some(&tex));
+        frame.set_visible(true);
+    }
 }
 
 #[derive(Clone)]
