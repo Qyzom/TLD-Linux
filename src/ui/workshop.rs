@@ -1,6 +1,9 @@
 use crate::core::mods::{install_workshop_mod_with_progress, remove_mod};
 use crate::core::workshop::{collect_categories, fetch_image_cached, WorkshopMod};
-use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg, SmoothProgress};
+use crate::ui::{
+    make_framed_preview, set_preview_texture, spawn_bg, spawn_bg_progress, AppState, BgMsg,
+    SmoothProgress,
+};
 use adw::prelude::*;
 use gtk::gdk;
 use std::cell::RefCell;
@@ -300,8 +303,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                         if let Ok(bytes) = res {
                             let gbytes = glib::Bytes::from(&bytes);
                             if let Ok(tex) = gdk::Texture::from_bytes(&gbytes) {
-                                pic.set_paintable(Some(&tex));
-                                frame_c.set_visible(true);
+                                set_preview_texture(&frame_c, &pic, &tex, 240, 175);
                             }
                         }
                     },

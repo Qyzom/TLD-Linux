@@ -242,6 +242,24 @@ pub fn make_framed_preview(_width: i32, height: i32) -> (gtk::Frame, gtk::Pictur
     (frame, pic)
 }
 
+pub fn set_preview_texture(
+    frame: &gtk::Frame,
+    pic: &gtk::Picture,
+    tex: &gtk::gdk::Texture,
+    max_w: i32,
+    max_h: i32,
+) {
+    let w = tex.width().max(1) as f64;
+    let h = tex.height().max(1) as f64;
+    let scale = (max_w as f64 / w).min(max_h as f64 / h);
+    let target_w = (w * scale).round().max(1.0) as i32;
+    let target_h = (h * scale).round().max(1.0) as i32;
+    pic.set_size_request(target_w, target_h);
+    frame.set_size_request(target_w, target_h);
+    pic.set_paintable(Some(tex));
+    frame.set_visible(true);
+}
+
 #[derive(Clone)]
 pub struct SmoothProgress {
     bar: gtk::ProgressBar,

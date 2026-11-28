@@ -3,7 +3,10 @@ use crate::core::mods::{
     InstalledModEntry,
 };
 use crate::core::workshop::{fetch_image_cached, WorkshopMod};
-use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg, SmoothProgress};
+use crate::ui::{
+    make_framed_preview, set_preview_texture, spawn_bg, spawn_bg_progress, AppState, BgMsg,
+    SmoothProgress,
+};
 use adw::prelude::*;
 use gtk::{gdk, gio};
 use std::cell::RefCell;
@@ -485,8 +488,7 @@ fn open_mod_info_dialog(
                     if let Ok(bytes) = res {
                         let gbytes = glib::Bytes::from(&bytes);
                         if let Ok(tex) = gdk::Texture::from_bytes(&gbytes) {
-                            pic_c.set_paintable(Some(&tex));
-                            frame_c.set_visible(true);
+                            set_preview_texture(&frame_c, &pic_c, &tex, 260, 175);
                         }
                     }
                 },
