@@ -1,13 +1,14 @@
 use crate::core::mods::install_modpack;
-use crate::core::workshop::WorkshopMod;
+use crate::core::workshop::{fetch_image_cached, WorkshopMod};
 use crate::ui::{spawn_bg, AppState};
 use adw::prelude::*;
+use gtk::gdk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
-    paned.set_position(340);
+    paned.set_position(265);
     paned.set_shrink_start_child(false);
     paned.set_shrink_end_child(false);
     paned.set_resize_start_child(false);
@@ -25,6 +26,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .margin_bottom(12)
         .margin_start(12)
         .margin_end(8)
+        .width_request(255)
         .vexpand(true)
         .child(&list_box)
         .build();
@@ -67,6 +69,12 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .halign(gtk::Align::Start)
         .css_classes(["suggested-action"])
         .build();
+    let preview_picture = gtk::Picture::builder()
+        .can_shrink(true)
+        .content_fit(gtk::ContentFit::Contain)
+        .height_request(180)
+        .build();
+    preview_picture.set_visible(false);
     let desc_label = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
@@ -76,6 +84,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     detail_content.append(&title_label);
     detail_content.append(&meta_label);
     detail_content.append(&install_btn);
+    detail_content.append(&preview_picture);
     detail_content.append(&desc_label);
 
     detail_box.append(&empty_status);
@@ -94,6 +103,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let detail_content = detail_content.clone();
         let title_label = title_label.clone();
         let meta_label = meta_label.clone();
+        let preview_picture = preview_picture.clone();
         let desc_label = desc_label.clone();
         let install_btn = install_btn.clone();
 
@@ -118,13 +128,49 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             } else {
                 p.description.trim()
             });
-            install_btn.set_sensitive(state.borrow().discovery.prefix_user_path.is_some());
+
+            let st = state.borrow();
+            install_btn.set_sensitive(st.discovery.prefix_user_path.is_some());
+
+            if p.picture_link.trim().is_empty() {
+                preview_picture.set_visible(false);
+            } else {
+                preview_picture.set_visible(false);
+                let url = p.picture_link.clone();
+                let client = st.http.clone();
+                let cache_dir = st.cache_dir.clone();
+                let pic = preview_picture.clone();
+                let selected_check = Rc::clone(&selected_pack);
+                let expected_name = p.name.clone();
+
+                spawn_bg(
+                    move || fetch_image_cached(&client, &url, cache_dir.as_deref()),
+                    move |res| {
+                        let still_same = selected_check
+                            .borrow()
+                            .as_ref()
+                            .map(|cur| cur.name == expected_name)
+                            .unwrap_or(false);
+                        if !still_same {
+                            return;
+                        }
+                        if let Ok(bytes) = res {
+                            let gbytes = glib::Bytes::from(&bytes);
+                            if let Ok(tex) = gdk::Texture::from_bytes(&gbytes) {
+                                pic.set_paintable(Some(&tex));
+                                pic.set_visible(true);
+                            }
+                        }
+                    },
+                );
+            }
         })
     };
 
     {
         let state_ref = Rc::clone(state);
         let list_box = list_box.clone();
+        let selected_pack = Rc::clone(&selected_pack);
         let update_detail = Rc::clone(&update_detail);
 
         let hook: Rc<dyn Fn()> = Rc::new(move || {
@@ -140,6 +186,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     .activatable(true)
                     .build();
                 list_box.append(&row);
+            }
+            if selected_pack.borrow().is_none() {
+                if let Some(first_row) = list_box.row_at_index(0) {
+                    list_box.select_row(Some(&first_row));
+                }
             }
             update_detail();
         });

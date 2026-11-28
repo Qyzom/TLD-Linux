@@ -1,64 +1,93 @@
+<div align="center">
+
+<img src="assets/logo.png" alt="TLD-Linux Logo" width="110" />
+
 # TLD-Linux
 
-Native Linux GTK4 / Libadwaita mod loader and workshop manager for **The Long Drive** (built for **TLDLoader** and **Steam Proton**).
+**Native Linux mod loader & workshop manager for *The Long Drive*.**  
+*Pure Rust • GTK4 + Libadwaita • Native & Flatpak Steam • Proton Ready • x86_64 & ARM64*
 
-<p align="center">
-  <img src="images/overview.png" alt="TLD-Linux Overview" width="460" />
-  <img src="images/workshop.png" alt="TLD-Linux Workshop" width="460" />
-</p>
-<p align="center">
-  <img src="images/modpacks.png" alt="TLD-Linux Modpacks" width="460" />
-  <img src="images/settings.png" alt="TLD-Linux Settings" width="460" />
-</p>
+[![Version](https://img.shields.io/badge/Version-v0.1.0-0ea5e9.svg)](https://github.com/Qyzom/TLD-Linux/releases)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-2021_Edition-orange.svg)](https://www.rust-lang.org/)
+[![UI](https://img.shields.io/badge/UI-GTK4_%2B_Libadwaita-blueviolet.svg)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
+[![Platform](https://img.shields.io/badge/Platform-x86__64%20%7C%20ARM64-brightgreen.svg)]()
 
----
+<br/>
 
-## Features
+<img src="images/overview.png" alt="TLD-Linux Overview" width="760"/>
 
-- **Automatic Steam & Proton Detection:** Finds native Steam, Flatpak Steam (`com.valvesoftware.Steam`), Snap Steam, and secondary Steam library folders (`libraryfolders.vdf`), locating both the game directory and the Proton `compatdata/1017180` prefix.
-- **TLDLoader Management:** One-click install, repair, game-update check, and uninstall of `TLDLoader.dll`, `0Harmony.dll`, `Mono.Cecil.dll`, `TLDLoaderBootstrap.dll`, `winhttp.dll`, `doorstop_config.ini`, and `TLDPatcher.zip` assets.
-- **Proton Launch Options Helper:** Checks `localconfig.vdf` and provides one-click copy for `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
-- **Workshop Catalog:** Browse, search, filter by category, inspect descriptions/changelogs/previews, and install mods with automatic dependency resolution.
-- **Installed Mods Control:** Enable or disable mods (`.dll` / `.dll.disabled`), batch update, import local `.dll` or `.zip` mods, and open the Proton `Mods` folder.
-- **Modpacks:** Browse and install curated modpacks directly into the prefix.
-- **Native GNOME Interface:** Built with `gtk4` and `libadwaita`, locked to a fixed `960x640` window.
+<br/><br/>
+
+<img src="images/workshop.png" alt="Workshop Catalog" width="375"/>
+<img src="images/modpacks.png" alt="Modpacks" width="375"/>
+
+</div>
 
 ---
 
-## Proton Setup Requirement
+### Overview
 
-Because *The Long Drive* runs under Wine/Proton and `TLDLoader` hooks into the game via `winhttp.dll` (UnityDoorstop), add the following to **Steam -> The Long Drive -> Properties -> Launch Options**:
+**TLD-Linux** is a fast, native Linux replacement for `TLDWorkshop.exe` built in pure Rust with **GTK4** and **Libadwaita**. It eliminates Wine/Java wrappers for mod management while integrating cleanly with **TLDLoader** and **UnityDoorstop** inside your Steam Proton prefix.
+
+---
+
+### Key Features
+
+- **Automatic Steam & Proton Detection:** Discovers Native Steam, Flatpak Steam (`com.valvesoftware.Steam`), Snap Steam, and secondary `libraryfolders.vdf` libraries, resolving both the game directory and `compatdata/1017180` Proton prefix.
+- **Full TLDLoader Lifecycle:** One-click install, repair, game-update detection (`news.txt`), and clean uninstall of `TLDLoader.dll`, `0Harmony.dll`, `Mono.Cecil.dll`, `TLDLoaderBootstrap.dll`, `winhttp.dll`, `doorstop_config.ini`, and `TLDPatcher.zip` assets.
+- **Proton Launch Options Helper:** Checks `localconfig.vdf` and provides one-click clipboard copy for `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
+- **Workshop Catalog:** Search, filter by category, view mod previews, descriptions, changelogs, and install with automatic dependency resolution.
+- **Installed Mods & Modpacks:** Toggle mods on/off (`.dll` / `.dll.disabled`), batch update, import local `.dll` or `.zip` mods, and install curated modpacks.
+- **Security & Reliability:** Strict ZipSlip path-traversal protection during archive extraction and non-blocking background I/O.
+
+---
+
+### Proton Setup
+
+Because *The Long Drive* runs via Wine/Proton and **TLDLoader** uses `winhttp.dll` (UnityDoorstop), add the following to **Steam -> The Long Drive -> Properties -> Launch Options**:
 
 ```text
 WINEDLLOVERRIDES="winhttp=n,b" %command%
 ```
 
-Launch the game at least once in Steam before installing mods so that the `compatdata/1017180` Proton prefix is initialized.
+> [!NOTE]
+> Launch *The Long Drive* at least once in Steam before installing mods so that the `compatdata/1017180` Proton prefix is created.
 
 ---
 
-## Installation
+### Installation
 
 Prebuilt packages for **`x86_64`** and **`aarch64`** are available on the [Releases](https://github.com/Qyzom/TLD-Linux/releases) page:
 
-- **AppImage:** `chmod +x TLD-Linux-*-x86_64.AppImage && ./TLD-Linux-*-x86_64.AppImage`
-- **Debian / Ubuntu:** `sudo apt install ./tld-linux_*_amd64.deb`
-- **Fedora / RHEL:** `sudo dnf install ./TLD-Linux-*-1.x86_64.rpm`
-- **Arch Linux / CachyOS:** Use `packaging/arch/PKGBUILD` (`makepkg -si`).
+- **AppImage (Portable):**
+  ```bash
+  chmod +x TLD-Linux-0.1.0-x86_64.AppImage
+  ./TLD-Linux-0.1.0-x86_64.AppImage
+  ```
+- **Debian / Ubuntu:**
+  ```bash
+  sudo apt install ./tld-linux_0.1.0_amd64.deb
+  ```
+- **Fedora / RHEL:**
+  ```bash
+  sudo dnf install ./TLD-Linux-0.1.0-1.x86_64.rpm
+  ```
+- **Arch Linux / CachyOS:**
+  Use [PKGBUILD](packaging/arch/PKGBUILD) (`makepkg -si`).
 
 ---
 
-## Building from Source
-
-### Dependencies
-
-- **Arch / CachyOS:** `sudo pacman -S gtk4 libadwaita pkgconf base-devel rust`
-- **Ubuntu / Debian:** `sudo apt install libgtk-4-dev libadwaita-1-dev pkg-config build-essential`
-- **Fedora:** `sudo dnf install gtk4-devel libadwaita-devel pkgconf-pkg-config gcc`
-
-### Build & Test
+### Building from Source
 
 ```bash
+# Arch / CachyOS
+sudo pacman -S gtk4 libadwaita pkgconf base-devel rust
+
+# Ubuntu / Debian
+sudo apt install libgtk-4-dev libadwaita-1-dev pkg-config build-essential
+
+# Build & Test
 cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --release
@@ -66,6 +95,6 @@ cargo build --release
 
 ---
 
-## License
+### License
 
-This project is licensed under the **GPL-3.0-only** license — see [LICENSE](LICENSE) for details.
+Licensed under **GPL-3.0-only** — see [LICENSE](LICENSE).

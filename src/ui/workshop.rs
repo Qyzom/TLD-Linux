@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
-    paned.set_position(360);
+    paned.set_position(275);
     paned.set_shrink_start_child(false);
     paned.set_shrink_end_child(false);
     paned.set_resize_start_child(false);
@@ -20,7 +20,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     left_box.set_margin_bottom(12);
     left_box.set_margin_start(12);
     left_box.set_margin_end(8);
-    left_box.set_size_request(340, -1);
+    left_box.set_size_request(265, -1);
 
     let search_entry = gtk::SearchEntry::builder()
         .placeholder_text("Search mods...")
@@ -275,6 +275,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let category_dropdown = category_dropdown.clone();
         let list_box = list_box.clone();
         let filtered_mods = Rc::clone(&filtered_mods);
+        let selected_mod = Rc::clone(&selected_mod);
 
         Rc::new(move || {
             while let Some(child) = list_box.first_child() {
@@ -328,6 +329,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             }
 
             *filtered_mods.borrow_mut() = filtered;
+            if selected_mod.borrow().is_none() {
+                if let Some(first_row) = list_box.row_at_index(0) {
+                    list_box.select_row(Some(&first_row));
+                }
+            }
         })
     };
 

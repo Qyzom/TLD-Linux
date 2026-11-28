@@ -4,6 +4,17 @@ Technical architecture memo and maintenance guide for **TLD-Linux**, a native Li
 
 ---
 
+## Version Changelog
+
+- **v0.1.0 (Latest)**:
+  - **Native GTK4 / Libadwaita Interface:** Fixed `960x640` non-resizable GNOME application with left navigation sidebar (`Overview`, `Workshop`, `Installed`, `Modpacks`, `Settings`).
+  - **Automatic Steam & Proton Discovery:** Detects Native Steam, Flatpak Steam (`com.valvesoftware.Steam`), Snap Steam, secondary `libraryfolders.vdf` paths, and `compatdata/1017180` Proton prefix.
+  - **TLDLoader & Doorstop Integration:** One-click install, repair, game version check (`news.txt`), and uninstall of `TLDLoader.dll`, `0Harmony.dll`, `Mono.Cecil.dll`, `TLDLoaderBootstrap.dll`, `winhttp.dll`, `doorstop_config.ini`, and `TLDPatcher.zip` assets with ZipSlip protection.
+  - **Workshop & Modpacks:** Searchable catalog with category filters, preview images (`PictureLink`), changelogs, dependency resolution, and curated modpack installation.
+  - **Installed Mods Management:** Enable/disable switches (`.dll` / `.dll.disabled`), batch updates, local `.dll`/`.zip` import, and `WINEDLLOVERRIDES` launch option helper.
+
+---
+
 ## 1. Repository Layout
 
 ```text
