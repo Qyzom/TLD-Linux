@@ -26,6 +26,8 @@ pub struct AppConfig {
     pub prefix_user_path: Option<PathBuf>,
     #[serde(default = "default_true")]
     pub check_mod_updates: bool,
+    #[serde(default = "default_true")]
+    pub show_modpacks_tab: bool,
     #[serde(default)]
     pub installed_mods: HashMap<String, InstalledModRecord>,
 }
@@ -37,6 +39,7 @@ impl Default for AppConfig {
             game_path: None,
             prefix_user_path: None,
             check_mod_updates: true,
+            show_modpacks_tab: true,
             installed_mods: HashMap::new(),
         }
     }

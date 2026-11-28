@@ -1,19 +1,21 @@
 use crate::core::mods::{
     install_local_mod, install_workshop_mod, mods_dir, remove_mod, set_mod_enabled,
+    InstalledModEntry,
 };
-use crate::ui::{spawn_bg, AppState};
+use crate::core::workshop::{fetch_image_cached, WorkshopMod};
+use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg};
 use adw::prelude::*;
-use gtk::gio;
+use gtk::{gdk, gio};
 use std::cell::RefCell;
 use std::process::Command;
 use std::rc::Rc;
 
 pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    root.set_margin_top(16);
-    root.set_margin_bottom(16);
-    root.set_margin_start(16);
-    root.set_margin_end(16);
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    root.set_margin_top(18);
+    root.set_margin_bottom(18);
+    root.set_margin_start(18);
+    root.set_margin_end(18);
 
     // Top action bar
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -39,6 +41,9 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     bar.append(&spacer);
     bar.append(&open_folder_btn);
 
+    let progress_bar = gtk::ProgressBar::builder().show_text(true).build();
+    progress_bar.set_visible(false);
+
     let list_box = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
@@ -59,6 +64,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .build();
 
     root.append(&bar);
+    root.append(&progress_bar);
     root.append(&empty_status);
     root.append(&scroll);
 
@@ -109,12 +115,29 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 };
                 let origin = if m.is_local_only { "Local" } else { "Workshop" };
                 let size_kb = (m.size_bytes as f64 / 1024.0).max(1.0);
-                let subtitle = format!("{}  •  {}  •  {}  •  {:.0} KB", m.file_name, ver_text, origin, size_kb);
+                let subtitle = format!(
+                    "{}  •  {}  •  {}  •  {:.0} KB",
+                    m.file_name, ver_text, origin, size_kb
+                );
 
                 let row = adw::ActionRow::builder()
                     .title(glib::markup_escape_text(&m.display_name))
                     .subtitle(glib::markup_escape_text(&subtitle))
                     .build();
+
+                let info_btn = gtk::Button::builder()
+                    .icon_name("dialog-information-symbolic")
+                    .valign(gtk::Align::Center)
+                    .css_classes(["flat"])
+                    .tooltip_text("View mod details")
+                    .build();
+                {
+                    let state_info = Rc::clone(&state_ref);
+                    let entry_info = m.clone();
+                    info_btn.connect_clicked(move |btn| {
+                        open_mod_info_dialog(btn, &state_info, &entry_info);
+                    });
+                }
 
                 let switch = gtk::Switch::builder()
                     .active(m.enabled)
@@ -181,6 +204,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     });
                 }
 
+                row.add_suffix(&info_btn);
                 row.add_suffix(&switch);
                 row.add_suffix(&del_btn);
                 list_box.append(&row);
@@ -241,10 +265,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         });
     }
 
-    // Update all button
+    // Update all button with progress bar
     {
         let state = Rc::clone(state);
         let btn_ref = update_all_btn.clone();
+        let prog_ref = progress_bar.clone();
         update_all_btn.connect_clicked(move |_| {
             let (to_update, pp, client, mut cfg, catalog) = {
                 let st = state.borrow();
@@ -278,23 +303,41 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             }
 
             btn_ref.set_sensitive(false);
+            prog_ref.set_visible(true);
+            prog_ref.set_fraction(0.0);
+            prog_ref.set_text(Some("Updating mods..."));
+
             let state_done = Rc::clone(&state);
             let btn_done = btn_ref.clone();
+            let prog_step = prog_ref.clone();
+            let prog_done = prog_ref.clone();
 
-            spawn_bg(
-                move || {
+            spawn_bg_progress(
+                move |tx| {
+                    let total = to_update.len().max(1);
                     let mut updated = 0usize;
                     let mut errors = Vec::new();
-                    for m in to_update {
-                        match install_workshop_mod(&client, &m, &pp, &mut cfg, &catalog) {
+                    for (i, m) in to_update.iter().enumerate() {
+                        let _ = tx.send(BgMsg::Progress(
+                            Some((i as f64 + 0.5) / total as f64),
+                            format!("Updating {} ({}/{})...", m.name, i + 1, total),
+                        ));
+                        match install_workshop_mod(&client, m, &pp, &mut cfg, &catalog) {
                             Ok(_) => updated += 1,
                             Err(e) => errors.push(format!("{}: {e}", m.name)),
                         }
                     }
                     (updated, errors, cfg)
                 },
+                move |frac, text| {
+                    if let Some(f) = frac {
+                        prog_step.set_fraction(f);
+                    }
+                    prog_step.set_text(Some(&text));
+                },
                 move |(updated, errors, new_cfg)| {
                     btn_done.set_sensitive(true);
+                    prog_done.set_visible(false);
                     {
                         let mut st = state_done.borrow_mut();
                         st.config = new_cfg;
@@ -326,4 +369,139 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     }
 
     root.upcast()
+}
+
+fn open_mod_info_dialog(
+    anchor: &gtk::Button,
+    state: &Rc<RefCell<AppState>>,
+    entry: &InstalledModEntry,
+) {
+    let catalog_match: Option<WorkshopMod> = {
+        let st = state.borrow();
+        st.workshop_mods
+            .iter()
+            .find(|wm| {
+                wm.file_name.eq_ignore_ascii_case(&entry.file_name)
+                    || wm.name.eq_ignore_ascii_case(&entry.display_name)
+            })
+            .cloned()
+    };
+
+    let dialog = adw::Dialog::builder()
+        .title(&entry.display_name)
+        .content_width(560)
+        .content_height(520)
+        .build();
+
+    let toolbar = adw::ToolbarView::new();
+    let header = adw::HeaderBar::new();
+    toolbar.add_top_bar(&header);
+
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .build();
+
+    let box_body = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    box_body.set_margin_top(16);
+    box_body.set_margin_bottom(16);
+    box_body.set_margin_start(16);
+    box_body.set_margin_end(16);
+
+    let (preview_frame, preview_pic) = make_framed_preview(300, 165);
+    box_body.append(&preview_frame);
+
+    let info_group = adw::PreferencesGroup::new();
+    let file_row = adw::ActionRow::builder()
+        .title("File")
+        .subtitle(glib::markup_escape_text(&entry.file_name))
+        .build();
+    let ver_row = adw::ActionRow::builder()
+        .title("Version")
+        .subtitle(glib::markup_escape_text(
+            entry
+                .installed_version
+                .as_deref()
+                .or(entry.latest_version.as_deref())
+                .unwrap_or("local"),
+        ))
+        .build();
+    let state_row = adw::ActionRow::builder()
+        .title("State")
+        .subtitle(if entry.enabled { "Enabled" } else { "Disabled" })
+        .build();
+    info_group.add(&file_row);
+    info_group.add(&ver_row);
+    info_group.add(&state_row);
+
+    if let Some(ref wm) = catalog_match {
+        let author_row = adw::ActionRow::builder()
+            .title("Author")
+            .subtitle(glib::markup_escape_text(if wm.author.is_empty() {
+                "Unknown"
+            } else {
+                &wm.author
+            }))
+            .build();
+        let cat_row = adw::ActionRow::builder()
+            .title("Category")
+            .subtitle(glib::markup_escape_text(wm.normalized_category()))
+            .build();
+        info_group.add(&author_row);
+        info_group.add(&cat_row);
+    }
+
+    box_body.append(&info_group);
+
+    if let Some(ref wm) = catalog_match {
+        if !wm.description.trim().is_empty() {
+            let desc_group = adw::PreferencesGroup::builder()
+                .title("Description")
+                .build();
+            let desc_label = gtk::Label::builder()
+                .label(wm.description.trim())
+                .xalign(0.0)
+                .wrap(true)
+                .selectable(true)
+                .margin_top(10)
+                .margin_bottom(10)
+                .margin_start(12)
+                .margin_end(12)
+                .build();
+            let card = gtk::ListBox::builder()
+                .selection_mode(gtk::SelectionMode::None)
+                .css_classes(["boxed-list"])
+                .build();
+            card.append(&desc_label);
+            desc_group.add(&card);
+            box_body.append(&desc_group);
+        }
+
+        if !wm.picture_link.trim().is_empty() {
+            let url = wm.picture_link.clone();
+            let (client, cache_dir) = {
+                let st = state.borrow();
+                (st.http.clone(), st.cache_dir.clone())
+            };
+            let frame_c = preview_frame.clone();
+            let pic_c = preview_pic.clone();
+            spawn_bg(
+                move || fetch_image_cached(&client, &url, cache_dir.as_deref()),
+                move |res| {
+                    if let Ok(bytes) = res {
+                        let gbytes = glib::Bytes::from(&bytes);
+                        if let Ok(tex) = gdk::Texture::from_bytes(&gbytes) {
+                            pic_c.set_paintable(Some(&tex));
+                            frame_c.set_visible(true);
+                        }
+                    }
+                },
+            );
+        }
+    }
+
+    scroll.set_child(Some(&box_body));
+    toolbar.set_content(Some(&scroll));
+    dialog.set_child(Some(&toolbar));
+    dialog.present(Some(anchor));
 }

@@ -34,6 +34,19 @@ pub struct SteamDiscovery {
     pub prefix_user_path: Option<PathBuf>,
     pub prefix_exists: bool,
     pub launch_options_ok: Option<bool>,
+    pub branch: Option<String>,
+}
+
+impl SteamDiscovery {
+    pub fn is_non_vanilla_branch(&self) -> bool {
+        match self.branch.as_deref() {
+            Some(b) => {
+                let t = b.trim();
+                !t.is_empty() && !t.eq_ignore_ascii_case("public")
+            }
+            None => false,
+        }
+    }
 }
 
 pub fn candidate_steam_roots() -> Vec<(PathBuf, SteamInstallKind)> {
@@ -119,7 +132,15 @@ pub fn parse_appmanifest_installdir(acf_content: &str) -> Option<String> {
     vals.first().and_then(|v| v.get_str()).map(str::to_string)
 }
 
-pub fn find_tld_in_steam_root(steam_root: &Path) -> Option<(PathBuf, PathBuf)> {
+pub fn parse_appmanifest_beta_key(acf_content: &str) -> Option<String> {
+    let vdf = parse_vdf(acf_content)?;
+    let obj = vdf.value.get_obj()?;
+    let user_cfg = obj.get("UserConfig")?.first()?.get_obj()?;
+    let beta = user_cfg.get("BetaKey")?.first()?.get_str()?;
+    Some(beta.to_string())
+}
+
+pub fn find_tld_in_steam_root(steam_root: &Path) -> Option<(PathBuf, PathBuf, Option<String>)> {
     let mut search_libs = vec![steam_root.to_path_buf()];
     let vdf_path = steam_root.join("steamapps/libraryfolders.vdf");
     if let Ok(content) = fs::read_to_string(&vdf_path) {
@@ -135,6 +156,7 @@ pub fn find_tld_in_steam_root(steam_root: &Path) -> Option<(PathBuf, PathBuf)> {
         let manifest = steamapps.join(format!("appmanifest_{TLD_APP_ID}.acf"));
         if manifest.exists() {
             if let Ok(acf) = fs::read_to_string(&manifest) {
+                let beta_key = parse_appmanifest_beta_key(&acf);
                 if let Some(installdir) = parse_appmanifest_installdir(&acf) {
                     let game_dir = steamapps.join("common").join(installdir);
                     if game_dir.join("TheLongDrive.exe").exists()
@@ -144,7 +166,7 @@ pub fn find_tld_in_steam_root(steam_root: &Path) -> Option<(PathBuf, PathBuf)> {
                             .join("compatdata")
                             .join(TLD_APP_ID)
                             .join("pfx/drive_c/users/steamuser/Documents/TheLongDrive");
-                        return Some((game_dir, prefix_user));
+                        return Some((game_dir, prefix_user, beta_key));
                     }
                 }
             }
@@ -157,7 +179,7 @@ pub fn find_tld_in_steam_root(steam_root: &Path) -> Option<(PathBuf, PathBuf)> {
                 .join("compatdata")
                 .join(TLD_APP_ID)
                 .join("pfx/drive_c/users/steamuser/Documents/TheLongDrive");
-            return Some((fallback_game, prefix_user));
+            return Some((fallback_game, prefix_user, None));
         }
     }
 
@@ -234,9 +256,10 @@ pub fn discover_environment(
         if custom_steam.exists() {
             result.steam_root = Some(custom_steam.to_path_buf());
             result.steam_kind = Some(detect_kind_from_path(custom_steam));
-            if let Some((game, prefix)) = find_tld_in_steam_root(custom_steam) {
+            if let Some((game, prefix, branch)) = find_tld_in_steam_root(custom_steam) {
                 result.game_path = Some(game);
                 result.prefix_user_path = Some(prefix);
+                result.branch = branch;
             }
             result.launch_options_ok = check_launch_options(custom_steam);
         }
@@ -249,11 +272,12 @@ pub fn discover_environment(
                 result.steam_kind = Some(kind);
                 result.launch_options_ok = check_launch_options(&root);
             }
-            if let Some((game, prefix)) = find_tld_in_steam_root(&root) {
+            if let Some((game, prefix, branch)) = find_tld_in_steam_root(&root) {
                 result.steam_root = Some(root.clone());
                 result.steam_kind = Some(kind);
                 result.game_path = Some(game);
                 result.prefix_user_path = Some(prefix);
+                result.branch = branch;
                 result.launch_options_ok = check_launch_options(&root);
                 break;
             }

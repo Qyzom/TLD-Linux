@@ -1,10 +1,17 @@
 use crate::core::config::{AppConfig, InstalledModRecord};
-use crate::core::patcher::safe_extract_zip;
+use crate::core::patcher::{download_bytes_with_progress, safe_extract_zip};
 use crate::core::workshop::WorkshopMod;
 use anyhow::{bail, Context, Result};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct LocalModpack {
+    pub file_name: String,
+    pub name: String,
+    pub mods: Vec<String>,
+}
 
 #[derive(Debug, Clone)]
 pub struct InstalledModEntry {
@@ -187,6 +194,20 @@ pub fn install_workshop_mod(
     config: &mut AppConfig,
     catalog: &[WorkshopMod],
 ) -> Result<Vec<String>> {
+    install_workshop_mod_with_progress(client, mod_item, prefix_user_path, config, catalog, |_| {})
+}
+
+pub fn install_workshop_mod_with_progress<F>(
+    client: &reqwest::blocking::Client,
+    mod_item: &WorkshopMod,
+    prefix_user_path: &Path,
+    config: &mut AppConfig,
+    catalog: &[WorkshopMod],
+    mut on_progress: F,
+) -> Result<Vec<String>>
+where
+    F: FnMut(Option<f64>),
+{
     let mut visited = HashSet::new();
     install_workshop_mod_recursive(
         client,
@@ -195,6 +216,7 @@ pub fn install_workshop_mod(
         config,
         catalog,
         &mut visited,
+        &mut on_progress,
     )
 }
 
@@ -205,6 +227,7 @@ fn install_workshop_mod_recursive(
     config: &mut AppConfig,
     catalog: &[WorkshopMod],
     visited: &mut HashSet<String>,
+    on_progress: &mut dyn FnMut(Option<f64>),
 ) -> Result<Vec<String>> {
     let key = mod_item.file_name.to_lowercase();
     if !visited.insert(key) {
@@ -223,6 +246,7 @@ fn install_workshop_mod_recursive(
                 config,
                 catalog,
                 visited,
+                on_progress,
             )?;
             installed_names.append(&mut sub);
         }
@@ -235,13 +259,8 @@ fn install_workshop_mod_recursive(
     let dir = mods_dir(prefix_user_path);
     fs::create_dir_all(&dir)?;
 
-    let bytes = client
-        .get(&mod_item.link)
-        .send()
-        .with_context(|| format!("Failed to download {}", mod_item.name))?
-        .error_for_status()?
-        .bytes()?
-        .to_vec();
+    let bytes = download_bytes_with_progress(client, &mod_item.link, on_progress)
+        .with_context(|| format!("Failed to download {}", mod_item.name))?;
 
     let file_name = sanitized_file_name(&mod_item.file_name, &mod_item.link)?;
     let lower = file_name.to_ascii_lowercase();
@@ -351,56 +370,203 @@ pub fn install_local_mod(
     }
 }
 
-pub fn install_modpack(
+pub fn parse_modpack_txt(raw: &str) -> Vec<String> {
+    raw.trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_string)
+        .collect()
+}
+
+pub fn list_local_modpacks(prefix_user_path: &Path) -> Vec<LocalModpack> {
+    let dir = modpacks_dir(prefix_user_path);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut packs = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !fname.to_ascii_lowercase().ends_with(".txt") {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let mods = parse_modpack_txt(&raw);
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(fname)
+            .to_string();
+        packs.push(LocalModpack {
+            file_name: fname.to_string(),
+            name,
+            mods,
+        });
+    }
+    packs.sort_by_key(|p| p.name.to_lowercase());
+    packs
+}
+
+pub fn save_local_modpack(
+    prefix_user_path: &Path,
+    name_or_file: &str,
+    mods: &[String],
+) -> Result<PathBuf> {
+    let dir = modpacks_dir(prefix_user_path);
+    fs::create_dir_all(&dir)?;
+    let clean = sanitize_folder_name(name_or_file.trim_end_matches(".txt"));
+    let file_name = format!("{clean}.txt");
+    let dest = dir.join(&file_name);
+    fs::write(&dest, mods.join("\n") + "\n")?;
+    Ok(dest)
+}
+
+pub fn delete_local_modpack(prefix_user_path: &Path, file_name: &str) -> Result<()> {
+    let path = modpacks_dir(prefix_user_path).join(file_name);
+    if path.exists() {
+        fs::remove_file(&path)?;
+    }
+    Ok(())
+}
+
+pub fn install_modpack<F>(
     client: &reqwest::blocking::Client,
     modpack: &WorkshopMod,
     prefix_user_path: &Path,
     config: &mut AppConfig,
-) -> Result<usize> {
+    catalog: &[WorkshopMod],
+    mut on_progress: F,
+) -> Result<(usize, Vec<String>)>
+where
+    F: FnMut(f64, &str),
+{
     if modpack.link.trim().is_empty() {
         bail!("Modpack '{}' has no download link", modpack.name);
     }
 
-    let bytes = client
-        .get(&modpack.link)
-        .send()?
-        .error_for_status()?
-        .bytes()?
-        .to_vec();
+    on_progress(0.05, "Downloading modpack manifest...");
+    let bytes = download_bytes_with_progress(client, &modpack.link, |_| {})?;
 
-    let pack_dir = modpacks_dir(prefix_user_path).join(sanitize_folder_name(&modpack.name));
+    let mp_dir = modpacks_dir(prefix_user_path);
     let m_dir = mods_dir(prefix_user_path);
-    fs::create_dir_all(&pack_dir)?;
+    fs::create_dir_all(&mp_dir)?;
     fs::create_dir_all(&m_dir)?;
 
-    let extracted = safe_extract_zip(&bytes, &pack_dir)?;
-    let mut copied_dlls = 0usize;
+    let is_zip = bytes.starts_with(b"PK")
+        || modpack.file_name.to_ascii_lowercase().ends_with(".zip");
 
-    for path in &extracted {
-        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-            if name.to_ascii_lowercase().ends_with(".dll") {
-                let dest = m_dir.join(name);
-                fs::copy(path, &dest)?;
-                config.installed_mods.insert(
-                    name.to_string(),
-                    InstalledModRecord {
-                        file_name: name.to_string(),
-                        name: Path::new(name)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or(name)
-                            .to_string(),
-                        version: modpack.version.clone(),
-                        installed_at: chrono::Utc::now().to_rfc3339(),
-                        enabled: true,
-                    },
-                );
-                copied_dlls += 1;
+    if is_zip {
+        let pack_dir = mp_dir.join(sanitize_folder_name(&modpack.name));
+        let extracted = safe_extract_zip(&bytes, &pack_dir)?;
+        let mut copied_dlls = 0usize;
+        for path in &extracted {
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if name.to_ascii_lowercase().ends_with(".dll") {
+                    let dest = m_dir.join(name);
+                    fs::copy(path, &dest)?;
+                    config.installed_mods.insert(
+                        name.to_string(),
+                        InstalledModRecord {
+                            file_name: name.to_string(),
+                            name: Path::new(name)
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or(name)
+                                .to_string(),
+                            version: modpack.version.clone(),
+                            installed_at: chrono::Utc::now().to_rfc3339(),
+                            enabled: true,
+                        },
+                    );
+                    copied_dlls += 1;
+                }
             }
+        }
+        on_progress(1.0, "Done");
+        return Ok((copied_dlls, Vec::new()));
+    }
+
+    // Standard .txt modpack manifest (one .dll filename per line)
+    let raw = String::from_utf8_lossy(&bytes).into_owned();
+    let target_name = if modpack.file_name.trim().is_empty() {
+        format!("{}.txt", sanitize_folder_name(&modpack.name))
+    } else {
+        sanitized_file_name(&modpack.file_name, &modpack.link)?
+    };
+    fs::write(mp_dir.join(&target_name), raw.as_bytes())?;
+
+    let mod_files = parse_modpack_txt(&raw);
+    apply_mod_list(client, &mod_files, prefix_user_path, config, catalog, on_progress)
+}
+
+pub fn apply_mod_list<F>(
+    client: &reqwest::blocking::Client,
+    mod_files: &[String],
+    prefix_user_path: &Path,
+    config: &mut AppConfig,
+    catalog: &[WorkshopMod],
+    mut on_progress: F,
+) -> Result<(usize, Vec<String>)>
+where
+    F: FnMut(f64, &str),
+{
+    let m_dir = mods_dir(prefix_user_path);
+    fs::create_dir_all(&m_dir)?;
+    let total = mod_files.len().max(1);
+    let mut installed_count = 0usize;
+    let mut missing = Vec::new();
+
+    for (idx, file_entry) in mod_files.iter().enumerate() {
+        let frac = (idx as f64 + 0.5) / total as f64;
+        on_progress(frac, file_entry);
+
+        // If disabled locally, enable it directly
+        let disabled = m_dir.join(format!("{file_entry}.disabled"));
+        let enabled = m_dir.join(file_entry);
+        if enabled.exists() {
+            installed_count += 1;
+            continue;
+        }
+        if disabled.exists() {
+            let _ = set_mod_enabled(&disabled, true, config);
+            installed_count += 1;
+            continue;
+        }
+
+        let stem = Path::new(file_entry)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(file_entry);
+
+        if let Some(wm) = catalog.iter().find(|m| {
+            m.file_name.eq_ignore_ascii_case(file_entry)
+                || Path::new(&m.file_name)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.eq_ignore_ascii_case(stem))
+                    .unwrap_or(false)
+                || m.name.eq_ignore_ascii_case(stem)
+        }) {
+            if install_workshop_mod(client, wm, prefix_user_path, config, catalog).is_ok() {
+                installed_count += 1;
+            } else {
+                missing.push(file_entry.clone());
+            }
+        } else {
+            missing.push(file_entry.clone());
         }
     }
 
-    Ok(copied_dlls)
+    on_progress(1.0, "Done");
+    Ok((installed_count, missing))
 }
 
 fn sanitized_file_name(file_name: &str, link: &str) -> Result<String> {

@@ -1,6 +1,6 @@
-use crate::core::mods::{install_workshop_mod, remove_mod};
+use crate::core::mods::{install_workshop_mod_with_progress, remove_mod};
 use crate::core::workshop::{collect_categories, fetch_image_cached, WorkshopMod};
-use crate::ui::{spawn_bg, AppState};
+use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg};
 use adw::prelude::*;
 use gtk::gdk;
 use std::cell::RefCell;
@@ -8,22 +8,22 @@ use std::rc::Rc;
 
 pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
-    paned.set_position(275);
+    paned.set_position(265);
     paned.set_shrink_start_child(false);
     paned.set_shrink_end_child(false);
     paned.set_resize_start_child(false);
     paned.set_resize_end_child(true);
 
     // Left panel: Search + Category + ListBox
-    let left_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let left_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
     left_box.set_margin_top(12);
     left_box.set_margin_bottom(12);
     left_box.set_margin_start(12);
     left_box.set_margin_end(8);
-    left_box.set_size_request(265, -1);
+    left_box.set_size_request(255, -1);
 
     let search_entry = gtk::SearchEntry::builder()
-        .placeholder_text("Search mods...")
+        .placeholder_text("Search workshop mods...")
         .build();
 
     let category_model = gtk::StringList::new(&["All"]);
@@ -47,7 +47,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     left_box.append(&category_dropdown);
     left_box.append(&left_scroll);
 
-    // Right panel: Mod details
+    // Right panel: Mod card
     let right_scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
@@ -55,11 +55,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .vexpand(true)
         .build();
 
-    let detail_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    detail_box.set_margin_top(16);
-    detail_box.set_margin_bottom(16);
-    detail_box.set_margin_start(16);
-    detail_box.set_margin_end(16);
+    let detail_box = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    detail_box.set_margin_top(20);
+    detail_box.set_margin_bottom(20);
+    detail_box.set_margin_start(20);
+    detail_box.set_margin_end(20);
 
     let empty_status = adw::StatusPage::builder()
         .icon_name("system-software-install-symbolic")
@@ -68,79 +68,106 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .vexpand(true)
         .build();
 
-    let detail_content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let detail_content = gtk::Box::new(gtk::Orientation::Vertical, 16);
     detail_content.set_visible(false);
 
+    // Header title + actions
+    let header_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let title_label = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
-        .css_classes(["title-2"])
+        .hexpand(true)
+        .css_classes(["title-1"])
         .build();
 
-    let meta_label = gtk::Label::builder()
-        .xalign(0.0)
-        .wrap(true)
-        .css_classes(["dim-label"])
-        .build();
-
-    let action_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let install_btn = gtk::Button::builder()
         .label("Install")
+        .valign(gtk::Align::Center)
         .css_classes(["suggested-action"])
         .build();
     let remove_btn = gtk::Button::builder()
         .label("Remove")
+        .valign(gtk::Align::Center)
         .css_classes(["destructive-action"])
         .build();
     remove_btn.set_visible(false);
-    action_row.append(&install_btn);
-    action_row.append(&remove_btn);
 
-    let preview_picture = gtk::Picture::builder()
-        .can_shrink(true)
-        .content_fit(gtk::ContentFit::Contain)
-        .height_request(180)
+    header_row.append(&title_label);
+    header_row.append(&install_btn);
+    header_row.append(&remove_btn);
+
+    let progress_bar = gtk::ProgressBar::builder()
+        .show_text(true)
         .build();
-    preview_picture.set_visible(false);
+    progress_bar.set_visible(false);
 
-    let dep_label = gtk::Label::builder()
-        .xalign(0.0)
-        .wrap(true)
-        .css_classes(["caption"])
-        .build();
-    dep_label.set_visible(false);
+    // Compact preview + metadata card side by side
+    let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    let (preview_frame, preview_picture) = make_framed_preview(220, 135);
 
-    let desc_title = gtk::Label::builder()
-        .label("Description")
-        .xalign(0.0)
-        .css_classes(["heading"])
+    let meta_group = adw::PreferencesGroup::new();
+    meta_group.set_hexpand(true);
+    let author_row = adw::ActionRow::builder().title("Author").build();
+    let version_row = adw::ActionRow::builder().title("Version").build();
+    let category_row = adw::ActionRow::builder().title("Category").build();
+    let date_row = adw::ActionRow::builder().title("Updated").build();
+    let dep_row = adw::ActionRow::builder().title("Dependencies").build();
+    dep_row.set_visible(false);
+
+    meta_group.add(&author_row);
+    meta_group.add(&version_row);
+    meta_group.add(&category_row);
+    meta_group.add(&date_row);
+    meta_group.add(&dep_row);
+
+    hero_box.append(&preview_frame);
+    hero_box.append(&meta_group);
+
+    // Description card
+    let desc_group = adw::PreferencesGroup::builder()
+        .title("Description")
         .build();
     let desc_label = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
         .selectable(true)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(14)
+        .margin_end(14)
         .build();
+    let desc_card = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    desc_card.append(&desc_label);
+    desc_group.add(&desc_card);
 
-    let changelog_title = gtk::Label::builder()
-        .label("Changelog")
-        .xalign(0.0)
-        .css_classes(["heading"])
+    // Changelog card
+    let changelog_group = adw::PreferencesGroup::builder()
+        .title("Changelog")
         .build();
     let changelog_label = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
         .selectable(true)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(14)
+        .margin_end(14)
         .build();
+    let changelog_card = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    changelog_card.append(&changelog_label);
+    changelog_group.add(&changelog_card);
 
-    detail_content.append(&title_label);
-    detail_content.append(&meta_label);
-    detail_content.append(&action_row);
-    detail_content.append(&preview_picture);
-    detail_content.append(&dep_label);
-    detail_content.append(&desc_title);
-    detail_content.append(&desc_label);
-    detail_content.append(&changelog_title);
-    detail_content.append(&changelog_label);
+    detail_content.append(&header_row);
+    detail_content.append(&progress_bar);
+    detail_content.append(&hero_box);
+    detail_content.append(&desc_group);
+    detail_content.append(&changelog_group);
 
     detail_box.append(&empty_status);
     detail_box.append(&detail_content);
@@ -158,13 +185,17 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let empty_status = empty_status.clone();
         let detail_content = detail_content.clone();
         let title_label = title_label.clone();
-        let meta_label = meta_label.clone();
+        let author_row = author_row.clone();
+        let version_row = version_row.clone();
+        let category_row = category_row.clone();
+        let date_row = date_row.clone();
+        let dep_row = dep_row.clone();
         let install_btn = install_btn.clone();
         let remove_btn = remove_btn.clone();
+        let preview_frame = preview_frame.clone();
         let preview_picture = preview_picture.clone();
-        let dep_label = dep_label.clone();
         let desc_label = desc_label.clone();
-        let changelog_title = changelog_title.clone();
+        let changelog_group = changelog_group.clone();
         let changelog_label = changelog_label.clone();
 
         Rc::new(move || {
@@ -179,20 +210,29 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             detail_content.set_visible(true);
 
             title_label.set_text(&m.name);
-            meta_label.set_text(&format!(
-                "Author: {}  |  Version: {}  |  Category: {}  |  Date: {}",
-                if m.author.is_empty() { "Unknown" } else { &m.author },
-                if m.version.is_empty() { "-" } else { &m.version },
-                m.normalized_category(),
-                if m.date.is_empty() { "-" } else { &m.date }
-            ));
+            author_row.set_subtitle(&glib::markup_escape_text(if m.author.is_empty() {
+                "Unknown"
+            } else {
+                &m.author
+            }));
+            version_row.set_subtitle(&glib::markup_escape_text(if m.version.is_empty() {
+                "-"
+            } else {
+                &m.version
+            }));
+            category_row.set_subtitle(&glib::markup_escape_text(m.normalized_category()));
+            date_row.set_subtitle(&glib::markup_escape_text(if m.date.is_empty() {
+                "-"
+            } else {
+                &m.date
+            }));
 
             let deps = m.dependencies();
             if deps.is_empty() {
-                dep_label.set_visible(false);
+                dep_row.set_visible(false);
             } else {
-                dep_label.set_text(&format!("Dependencies: {}", deps.join(", ")));
-                dep_label.set_visible(true);
+                dep_row.set_subtitle(&glib::markup_escape_text(&deps.join(", ")));
+                dep_row.set_visible(true);
             }
 
             desc_label.set_text(if m.description.trim().is_empty() {
@@ -202,16 +242,15 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             });
 
             if m.changelog.trim().is_empty() {
-                changelog_title.set_visible(false);
-                changelog_label.set_visible(false);
+                changelog_group.set_visible(false);
             } else {
-                changelog_title.set_visible(true);
-                changelog_label.set_visible(true);
+                changelog_group.set_visible(true);
                 changelog_label.set_text(m.changelog.trim());
             }
 
-            // Check install state
+            // Check install state: installed -> gray disabled "Installed"
             let st = state.borrow();
+            let has_prefix = st.discovery.prefix_user_path.is_some();
             let installed = st.installed_mods.iter().find(|im| {
                 im.file_name.eq_ignore_ascii_case(&m.file_name)
                     || im.display_name.eq_ignore_ascii_case(&m.name)
@@ -222,25 +261,31 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     remove_btn.set_visible(true);
                     if im.update_available {
                         install_btn.set_label("Update");
+                        install_btn.add_css_class("suggested-action");
+                        install_btn.set_sensitive(has_prefix);
                     } else {
-                        install_btn.set_label("Reinstall");
+                        install_btn.set_label("Installed");
+                        install_btn.remove_css_class("suggested-action");
+                        install_btn.set_sensitive(false);
                     }
                 }
                 None => {
                     remove_btn.set_visible(false);
                     install_btn.set_label("Install");
+                    install_btn.add_css_class("suggested-action");
+                    install_btn.set_sensitive(has_prefix);
                 }
             }
-            install_btn.set_sensitive(st.discovery.prefix_user_path.is_some());
 
             // Fetch preview image if available
             if m.picture_link.trim().is_empty() {
-                preview_picture.set_visible(false);
+                preview_frame.set_visible(false);
             } else {
-                preview_picture.set_visible(false);
+                preview_frame.set_visible(false);
                 let url = m.picture_link.clone();
                 let client = st.http.clone();
                 let cache_dir = st.cache_dir.clone();
+                let frame_c = preview_frame.clone();
                 let pic = preview_picture.clone();
                 let selected_check = Rc::clone(&selected_mod);
                 let expected_name = m.name.clone();
@@ -260,7 +305,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                             let gbytes = glib::Bytes::from(&bytes);
                             if let Ok(tex) = gdk::Texture::from_bytes(&gbytes) {
                                 pic.set_paintable(Some(&tex));
-                                pic.set_visible(true);
+                                frame_c.set_visible(true);
                             }
                         }
                     },
@@ -388,11 +433,12 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         });
     }
 
-    // Install / Update button
+    // Install / Update button with progress bar
     {
         let state = Rc::clone(state);
         let selected_mod = Rc::clone(&selected_mod);
         let install_btn_ref = install_btn.clone();
+        let prog_ref = progress_bar.clone();
         install_btn.connect_clicked(move |_| {
             let Some(m) = selected_mod.borrow().clone() else {
                 return;
@@ -412,21 +458,48 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             };
 
             install_btn_ref.set_sensitive(false);
+            prog_ref.set_visible(true);
+            prog_ref.set_fraction(0.0);
+            prog_ref.set_text(Some(&format!("Downloading {}...", m.name)));
             state
                 .borrow_mut()
                 .log(format!("Installing mod '{}'...", m.name));
 
             let state_done = Rc::clone(&state);
             let btn_done = install_btn_ref.clone();
+            let prog_step = prog_ref.clone();
+            let prog_done = prog_ref.clone();
             let mod_name = m.name.clone();
 
-            spawn_bg(
-                move || {
-                    let res = install_workshop_mod(&client, &m, &pp, &mut cfg, &catalog);
+            spawn_bg_progress(
+                move |tx| {
+                    let res = install_workshop_mod_with_progress(
+                        &client,
+                        &m,
+                        &pp,
+                        &mut cfg,
+                        &catalog,
+                        |frac| {
+                            let label = match frac {
+                                Some(f) => format!("Downloading... {:.0}%", f * 100.0),
+                                None => "Downloading...".to_string(),
+                            };
+                            let _ = tx.send(BgMsg::Progress(frac, label));
+                        },
+                    );
                     (res, cfg)
+                },
+                move |frac, text| {
+                    if let Some(f) = frac {
+                        prog_step.set_fraction(f);
+                    } else {
+                        prog_step.pulse();
+                    }
+                    prog_step.set_text(Some(&text));
                 },
                 move |(res, new_cfg)| {
                     btn_done.set_sensitive(true);
+                    prog_done.set_visible(false);
                     {
                         let mut st = state_done.borrow_mut();
                         match res {

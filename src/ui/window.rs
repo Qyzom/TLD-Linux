@@ -1,11 +1,14 @@
+use crate::core::steam::launch_game;
 use crate::core::workshop::{fetch_modpacks, fetch_mods};
-use crate::ui::{installed, modpacks, overview, settings, spawn_bg, workshop, AppState};
+use crate::ui::{installed, modpacks, settings, spawn_bg, workshop, AppState};
 use adw::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 pub const WINDOW_WIDTH: i32 = 960;
 pub const WINDOW_HEIGHT: i32 = 640;
+
+const APP_ICON_SVG: &[u8] = include_bytes!("../../assets/icons/tld-linux.svg");
 
 struct NavItem {
     id: &'static str,
@@ -14,11 +17,6 @@ struct NavItem {
 }
 
 const NAV_ITEMS: &[NavItem] = &[
-    NavItem {
-        id: "overview",
-        title: "Overview",
-        icon: "applications-games-symbolic",
-    },
     NavItem {
         id: "workshop",
         title: "Workshop",
@@ -41,7 +39,24 @@ const NAV_ITEMS: &[NavItem] = &[
     },
 ];
 
+fn ensure_icon_registered() {
+    if let Some(data_dir) = directories::BaseDirs::new().map(|b| b.data_local_dir().to_path_buf())
+    {
+        let icon_dir = data_dir.join("icons/hicolor/scalable/apps");
+        let icon_path = icon_dir.join("io.github.qyzom.TldLinux.svg");
+        if !icon_path.exists() && std::fs::create_dir_all(&icon_dir).is_ok() {
+            let _ = std::fs::write(&icon_path, APP_ICON_SVG);
+        }
+        if let Some(display) = gtk::gdk::Display::default() {
+            let theme = gtk::IconTheme::for_display(&display);
+            theme.add_search_path(data_dir.join("icons"));
+        }
+    }
+}
+
 pub fn build_ui(app: &adw::Application) {
+    ensure_icon_registered();
+
     let toast_overlay = adw::ToastOverlay::new();
     let state = AppState::new(toast_overlay.clone());
 
@@ -52,33 +67,34 @@ pub fn build_ui(app: &adw::Application) {
         .vexpand(true)
         .build();
 
-    stack.add_named(&overview::build_page(&state), Some("overview"));
     stack.add_named(&workshop::build_page(&state), Some("workshop"));
     stack.add_named(&installed::build_page(&state), Some("installed"));
     stack.add_named(&modpacks::build_page(&state), Some("modpacks"));
     stack.add_named(&settings::build_page(&state), Some("settings"));
-    stack.set_visible_child_name("overview");
+    stack.set_visible_child_name("workshop");
 
     // Left navigation sidebar
     let sidebar_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    sidebar_box.set_width_request(184);
+    sidebar_box.set_width_request(180);
 
     let nav_list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::Single)
         .css_classes(["navigation-sidebar"])
-        .margin_top(8)
-        .margin_bottom(8)
-        .margin_start(6)
-        .margin_end(6)
+        .margin_top(10)
+        .margin_bottom(10)
+        .margin_start(8)
+        .margin_end(8)
         .vexpand(true)
         .build();
 
+    let mut modpacks_row: Option<gtk::ListBoxRow> = None;
+
     for item in NAV_ITEMS {
         let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        row_box.set_margin_top(8);
-        row_box.set_margin_bottom(8);
-        row_box.set_margin_start(8);
-        row_box.set_margin_end(8);
+        row_box.set_margin_top(10);
+        row_box.set_margin_bottom(10);
+        row_box.set_margin_start(10);
+        row_box.set_margin_end(10);
 
         let icon = gtk::Image::from_icon_name(item.icon);
         let label = gtk::Label::builder()
@@ -89,6 +105,9 @@ pub fn build_ui(app: &adw::Application) {
         row_box.append(&label);
 
         let row = gtk::ListBoxRow::builder().child(&row_box).build();
+        if item.id == "modpacks" {
+            modpacks_row = Some(row.clone());
+        }
         nav_list.append(&row);
     }
 
@@ -111,7 +130,7 @@ pub fn build_ui(app: &adw::Application) {
     let version_label = gtk::Label::builder()
         .label(concat!("TLD-Linux v", env!("CARGO_PKG_VERSION")))
         .css_classes(["dim-label", "caption"])
-        .margin_bottom(10)
+        .margin_bottom(12)
         .build();
 
     sidebar_box.append(&nav_list);
@@ -130,9 +149,27 @@ pub fn build_ui(app: &adw::Application) {
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&title_widget));
 
-    let refresh_btn = gtk::Button::from_icon_name("view-refresh-symbolic");
-    refresh_btn.set_tooltip_text(Some("Refresh environment and workshop catalog"));
+    let play_btn = gtk::Button::builder()
+        .icon_name("media-playback-start-symbolic")
+        .label("Play")
+        .css_classes(["suggested-action"])
+        .tooltip_text("Launch The Long Drive via Steam")
+        .build();
+
+    let refresh_icon = gtk::Image::from_icon_name("view-refresh-symbolic");
+    let refresh_spinner = gtk::Spinner::new();
+    let refresh_stack = gtk::Stack::new();
+    refresh_stack.add_named(&refresh_icon, Some("idle"));
+    refresh_stack.add_named(&refresh_spinner, Some("busy"));
+    refresh_stack.set_visible_child_name("idle");
+
+    let refresh_btn = gtk::Button::builder()
+        .child(&refresh_stack)
+        .tooltip_text("Refresh environment and workshop catalog")
+        .build();
+
     header.pack_end(&refresh_btn);
+    header.pack_end(&play_btn);
 
     let toolbar_view = adw::ToolbarView::new();
     toolbar_view.add_top_bar(&header);
@@ -142,6 +179,7 @@ pub fn build_ui(app: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("TLD-Linux")
+        .icon_name("io.github.qyzom.TldLinux")
         .content(&toast_overlay)
         .default_width(WINDOW_WIDTH)
         .default_height(WINDOW_HEIGHT)
@@ -149,9 +187,58 @@ pub fn build_ui(app: &adw::Application) {
         .build();
     window.set_size_request(WINDOW_WIDTH, WINDOW_HEIGHT);
 
-    // Wire refresh button
+    // Refresh hook for modpacks tab visibility & Play button sensitivity
+    {
+        let state_ref = Rc::clone(&state);
+        let modpacks_row = modpacks_row.clone();
+        let nav_list = nav_list.clone();
+        let stack = stack.clone();
+        let play_btn = play_btn.clone();
+
+        let hook: Rc<dyn Fn()> = Rc::new(move || {
+            let (show_mp, has_game) = {
+                let st = state_ref.borrow();
+                (st.config.show_modpacks_tab, st.discovery.game_path.is_some())
+            };
+            play_btn.set_sensitive(has_game);
+            if let Some(ref mp_row) = modpacks_row {
+                mp_row.set_visible(show_mp);
+                if !show_mp
+                    && stack.visible_child_name().as_deref() == Some("modpacks")
+                {
+                    if let Some(first) = nav_list.row_at_index(0) {
+                        nav_list.select_row(Some(&first));
+                    }
+                }
+            }
+        });
+        state.borrow_mut().add_refresh_hook(hook);
+    }
+
+    // Play button
     {
         let state = Rc::clone(&state);
+        play_btn.connect_clicked(move |_| {
+            let kind = state.borrow().discovery.steam_kind;
+            match launch_game(kind) {
+                Ok(()) => {
+                    state.borrow_mut().log("Launched The Long Drive via Steam");
+                }
+                Err(e) => {
+                    let mut st = state.borrow_mut();
+                    st.log(format!("Failed to launch game: {e:#}"));
+                    st.show_toast("Could not launch Steam");
+                }
+            }
+        });
+    }
+
+    // Wire refresh button with spin animation
+    {
+        let state = Rc::clone(&state);
+        let refresh_btn_c = refresh_btn.clone();
+        let refresh_stack_c = refresh_stack.clone();
+        let refresh_spinner_c = refresh_spinner.clone();
         refresh_btn.connect_clicked(move |_| {
             {
                 let mut st = state.borrow_mut();
@@ -159,13 +246,23 @@ pub fn build_ui(app: &adw::Application) {
                 st.log("Refreshing workshop catalog...");
             }
             AppState::notify_ui(&state);
-            fetch_catalog_async(&state);
+            fetch_catalog_async(
+                &state,
+                Some((
+                    refresh_btn_c.clone(),
+                    refresh_stack_c.clone(),
+                    refresh_spinner_c.clone(),
+                )),
+            );
         });
     }
 
     // Initial UI sync + async catalog load
     AppState::notify_ui(&state);
-    fetch_catalog_async(&state);
+    fetch_catalog_async(
+        &state,
+        Some((refresh_btn, refresh_stack, refresh_spinner)),
+    );
 
     if let Some(dir) = std::env::var_os("TLD_SCREENSHOT_DIR").map(std::path::PathBuf::from) {
         schedule_screenshots(app.clone(), window.clone(), nav_list.clone(), dir);
@@ -182,14 +279,14 @@ fn schedule_screenshots(
 ) {
     let _ = std::fs::create_dir_all(&dir);
     let targets: [(usize, &str); 4] = [
-        (0, "overview"),
-        (1, "workshop"),
-        (3, "modpacks"),
-        (4, "settings"),
+        (3, "settings"),
+        (2, "modpacks"),
+        (1, "installed"),
+        (0, "workshop"),
     ];
     let idx = Rc::new(RefCell::new(0usize));
 
-    glib::timeout_add_local(std::time::Duration::from_millis(3800), move || {
+    glib::timeout_add_local(std::time::Duration::from_millis(2500), move || {
         let cur = *idx.borrow();
         if cur >= targets.len() {
             app.quit();
@@ -226,7 +323,16 @@ fn schedule_screenshots(
     });
 }
 
-pub fn fetch_catalog_async(state: &Rc<RefCell<AppState>>) {
+pub fn fetch_catalog_async(
+    state: &Rc<RefCell<AppState>>,
+    spinner_ui: Option<(gtk::Button, gtk::Stack, gtk::Spinner)>,
+) {
+    if let Some((ref btn, ref st, ref sp)) = spinner_ui {
+        btn.set_sensitive(false);
+        st.set_visible_child_name("busy");
+        sp.start();
+    }
+
     let (client, cache_dir) = {
         let st = state.borrow();
         (st.http.clone(), st.cache_dir.clone())
@@ -240,6 +346,11 @@ pub fn fetch_catalog_async(state: &Rc<RefCell<AppState>>) {
             (mods_res, packs_res)
         },
         move |(mods_res, packs_res)| {
+            if let Some((btn, st, sp)) = spinner_ui {
+                sp.stop();
+                st.set_visible_child_name("idle");
+                btn.set_sensitive(true);
+            }
             {
                 let mut st = state_clone.borrow_mut();
                 match mods_res {

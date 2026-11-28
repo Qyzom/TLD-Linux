@@ -153,6 +153,12 @@ where
 {
     let managed = game_path.join("TheLongDrive_Data/Managed");
     if !managed.exists() {
+        if game_path.join("GameAssembly.dll").exists() || game_path.join("GameAssembly.so").exists()
+        {
+            bail!(
+                "This appears to be an IL2CPP build (beta branch). TLDLoader only supports Mono builds."
+            );
+        }
         bail!(
             "Managed directory not found at {}. Is this a valid The Long Drive folder?",
             managed.display()
@@ -224,14 +230,44 @@ pub fn uninstall_loader(
     Ok(())
 }
 
-fn download_bytes(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>> {
-    let resp = client
+pub fn download_bytes_with_progress<F>(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    mut on_progress: F,
+) -> Result<Vec<u8>>
+where
+    F: FnMut(Option<f64>),
+{
+    let mut resp = client
         .get(url)
         .send()
         .with_context(|| format!("GET {url} failed"))?
         .error_for_status()
         .with_context(|| format!("HTTP error from {url}"))?;
-    Ok(resp.bytes()?.to_vec())
+
+    let total = resp.content_length();
+    let mut buf = Vec::with_capacity(total.unwrap_or(0) as usize);
+    let mut chunk = [0u8; 32 * 1024];
+    let mut downloaded = 0u64;
+
+    loop {
+        let n = resp.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        downloaded += n as u64;
+        if let Some(t) = total.filter(|&t| t > 0) {
+            on_progress(Some((downloaded as f64 / t as f64).clamp(0.0, 1.0)));
+        } else {
+            on_progress(None);
+        }
+    }
+    Ok(buf)
+}
+
+fn download_bytes(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>> {
+    download_bytes_with_progress(client, url, |_| {})
 }
 
 fn download_to_file(client: &reqwest::blocking::Client, url: &str, dest: &Path) -> Result<()> {

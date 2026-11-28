@@ -1,15 +1,17 @@
 pub mod installed;
 pub mod modpacks;
-pub mod overview;
 pub mod settings;
 pub mod window;
 pub mod workshop;
 
 use crate::core::config::AppConfig;
-use crate::core::mods::{scan_installed_mods, InstalledModEntry};
+use crate::core::mods::{
+    list_local_modpacks, scan_installed_mods, InstalledModEntry, LocalModpack,
+};
 use crate::core::patcher::{check_loader_status, LoaderStatus};
 use crate::core::steam::{discover_environment, SteamDiscovery};
 use crate::core::workshop::{build_http_client, WorkshopMod};
+use adw::prelude::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -22,6 +24,7 @@ pub struct AppState {
     pub loader_status: LoaderStatus,
     pub workshop_mods: Vec<WorkshopMod>,
     pub modpacks: Vec<WorkshopMod>,
+    pub local_modpacks: Vec<LocalModpack>,
     pub installed_mods: Vec<InstalledModEntry>,
     pub logs: Vec<String>,
     pub http: reqwest::blocking::Client,
@@ -46,6 +49,11 @@ impl AppState {
             .prefix_user_path
             .as_deref()
             .map(|p| scan_installed_mods(p, &config, &[]))
+            .unwrap_or_default();
+        let local_modpacks = discovery
+            .prefix_user_path
+            .as_deref()
+            .map(list_local_modpacks)
             .unwrap_or_default();
 
         let http = build_http_client().expect("Failed to create HTTP client");
@@ -72,6 +80,13 @@ impl AppState {
                 chrono::Local::now().format("%H:%M:%S")
             ));
         }
+        if discovery.is_non_vanilla_branch() {
+            logs.push(format!(
+                "[{}] Non-vanilla Steam branch detected: {}",
+                chrono::Local::now().format("%H:%M:%S"),
+                discovery.branch.as_deref().unwrap_or("unknown")
+            ));
+        }
 
         Rc::new(RefCell::new(Self {
             config,
@@ -79,6 +94,7 @@ impl AppState {
             loader_status,
             workshop_mods: Vec::new(),
             modpacks: Vec::new(),
+            local_modpacks,
             installed_mods,
             logs,
             http,
@@ -131,6 +147,12 @@ impl AppState {
             .as_deref()
             .map(|p| scan_installed_mods(p, &self.config, &self.workshop_mods))
             .unwrap_or_default();
+        self.local_modpacks = self
+            .discovery
+            .prefix_user_path
+            .as_deref()
+            .map(list_local_modpacks)
+            .unwrap_or_default();
         let _ = self.config.save();
     }
 
@@ -140,6 +162,11 @@ impl AppState {
             h();
         }
     }
+}
+
+pub enum BgMsg<T> {
+    Progress(Option<f64>, String),
+    Done(T),
 }
 
 pub fn spawn_bg<T, F, C>(work: F, on_done: C)
@@ -165,4 +192,50 @@ where
         Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
         Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
     });
+}
+
+pub fn spawn_bg_progress<T, F, P, C>(work: F, mut on_progress: P, on_done: C)
+where
+    T: Send + 'static,
+    F: FnOnce(mpsc::Sender<BgMsg<T>>) -> T + Send + 'static,
+    P: FnMut(Option<f64>, String) + 'static,
+    C: FnOnce(T) + 'static,
+{
+    let (tx, rx) = mpsc::channel::<BgMsg<T>>();
+    std::thread::spawn(move || {
+        let res = work(tx.clone());
+        let _ = tx.send(BgMsg::Done(res));
+    });
+
+    let mut on_done = Some(on_done);
+    glib::timeout_add_local(Duration::from_millis(40), move || {
+        while let Ok(msg) = rx.try_recv() {
+            match msg {
+                BgMsg::Progress(frac, text) => on_progress(frac, text),
+                BgMsg::Done(val) => {
+                    if let Some(cb) = on_done.take() {
+                        cb(val);
+                    }
+                    return glib::ControlFlow::Break;
+                }
+            }
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
+pub fn make_framed_preview(width: i32, height: i32) -> (gtk::Frame, gtk::Picture) {
+    let pic = gtk::Picture::builder()
+        .can_shrink(true)
+        .content_fit(gtk::ContentFit::Cover)
+        .width_request(width)
+        .height_request(height)
+        .build();
+    let frame = gtk::Frame::builder()
+        .halign(gtk::Align::Start)
+        .child(&pic)
+        .build();
+    frame.set_overflow(gtk::Overflow::Hidden);
+    frame.set_visible(false);
+    (frame, pic)
 }

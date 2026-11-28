@@ -3,15 +3,16 @@ use std::io::Write;
 use tempfile::TempDir;
 use tld_linux::core::config::{AppConfig, InstalledModRecord};
 use tld_linux::core::mods::{
-    canonical_dll_name, install_local_mod, remove_mod, scan_installed_mods, set_mod_enabled,
+    canonical_dll_name, delete_local_modpack, install_local_mod, list_local_modpacks,
+    parse_modpack_txt, remove_mod, save_local_modpack, scan_installed_mods, set_mod_enabled,
 };
 use tld_linux::core::patcher::{
     check_loader_status, detect_game_version, required_loader_files, safe_extract_zip,
     LoaderStatus, PatcherMeta,
 };
 use tld_linux::core::steam::{
-    find_tld_in_steam_root, has_winhttp_launch_option, parse_appmanifest_installdir,
-    parse_library_folders,
+    find_tld_in_steam_root, has_winhttp_launch_option, parse_appmanifest_beta_key,
+    parse_appmanifest_installdir, parse_library_folders, SteamDiscovery,
 };
 use tld_linux::core::workshop::{collect_categories, parse_modlist_json};
 
@@ -248,4 +249,45 @@ fn test_modlist_json_and_mod_lifecycle() {
     remove_mod(&enabled_path, &mut cfg).unwrap();
     assert!(!enabled_path.exists());
     assert!(!cfg.installed_mods.contains_key("Turbo.dll"));
+}
+
+#[test]
+fn test_beta_branch_detection_and_local_modpacks() {
+    let acf_beta = r#"
+"AppState"
+{
+    "appid" "1017180"
+    "installdir" "The Long Drive"
+    "UserConfig"
+    {
+        "BetaKey" "upcoming_beta"
+    }
+}
+"#;
+    assert_eq!(
+        parse_appmanifest_beta_key(acf_beta).as_deref(),
+        Some("upcoming_beta")
+    );
+    let mut disc = SteamDiscovery {
+        branch: Some("public".to_string()),
+        ..Default::default()
+    };
+    assert!(!disc.is_non_vanilla_branch());
+    disc.branch = Some("upcoming_beta".to_string());
+    assert!(disc.is_non_vanilla_branch());
+
+    let txt = "\u{feff}BetterCrates.dll\r\n# comment\r\nRundenTurbo.dll\r\n";
+    let parsed = parse_modpack_txt(txt);
+    assert_eq!(parsed, vec!["BetterCrates.dll", "RundenTurbo.dll"]);
+
+    let tmp = TempDir::new().unwrap();
+    let prefix = tmp.path().join("TheLongDrive");
+    save_local_modpack(&prefix, "MyPack", &parsed).unwrap();
+    let packs = list_local_modpacks(&prefix);
+    assert_eq!(packs.len(), 1);
+    assert_eq!(packs[0].name, "MyPack");
+    assert_eq!(packs[0].mods, parsed);
+
+    delete_local_modpack(&prefix, &packs[0].file_name).unwrap();
+    assert!(list_local_modpacks(&prefix).is_empty());
 }

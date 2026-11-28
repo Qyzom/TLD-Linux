@@ -15,12 +15,12 @@
 
 <br/>
 
-<img src="images/overview.png" alt="TLD-Linux Overview" width="760"/>
+<img src="images/workshop.png" alt="TLD-Linux Workshop" width="760"/>
 
 <br/><br/>
 
-<img src="images/workshop.png" alt="Workshop Catalog" width="375"/>
-<img src="images/modpacks.png" alt="Modpacks" width="375"/>
+<img src="images/modpacks.png" alt="Modpacks Manager" width="375"/>
+<img src="images/settings.png" alt="Loader & Settings" width="375"/>
 
 </div>
 
