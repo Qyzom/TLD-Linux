@@ -112,8 +112,8 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 let subtitle = format!("{}  •  {}  •  {}  •  {:.0} KB", m.file_name, ver_text, origin, size_kb);
 
                 let row = adw::ActionRow::builder()
-                    .title(&m.display_name)
-                    .subtitle(&subtitle)
+                    .title(glib::markup_escape_text(&m.display_name))
+                    .subtitle(glib::markup_escape_text(&subtitle))
                     .build();
 
                 let switch = gtk::Switch::builder()

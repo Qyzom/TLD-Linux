@@ -2,6 +2,15 @@
 
 Native Linux GTK4 / Libadwaita mod loader and workshop manager for **The Long Drive** (built for **TLDLoader** and **Steam Proton**).
 
+<p align="center">
+  <img src="images/overview.png" alt="TLD-Linux Overview" width="460" />
+  <img src="images/workshop.png" alt="TLD-Linux Workshop" width="460" />
+</p>
+<p align="center">
+  <img src="images/modpacks.png" alt="TLD-Linux Modpacks" width="460" />
+  <img src="images/settings.png" alt="TLD-Linux Settings" width="460" />
+</p>
+
 ---
 
 ## Features

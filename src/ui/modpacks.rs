@@ -133,9 +133,10 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             }
             let packs = state_ref.borrow().modpacks.clone();
             for p in packs {
+                let sub = format!("{}  •  v{}", p.author, p.version);
                 let row = adw::ActionRow::builder()
-                    .title(&p.name)
-                    .subtitle(format!("{}  •  v{}", p.author, p.version))
+                    .title(glib::markup_escape_text(&p.name))
+                    .subtitle(glib::markup_escape_text(&sub))
                     .activatable(true)
                     .build();
                 list_box.append(&row);

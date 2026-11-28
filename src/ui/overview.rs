@@ -45,7 +45,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
     let loader_group = adw::PreferencesGroup::builder()
         .title("TLDLoader")
-        .description("Unity Doorstop & Harmony mod loader status")
+        .description("Unity Doorstop and Harmony mod loader status")
         .build();
 
     let loader_row = adw::ActionRow::builder().title("Loader Status").build();

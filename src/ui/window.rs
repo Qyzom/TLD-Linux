@@ -97,7 +97,56 @@ pub fn build_ui(app: &adw::Application) {
     AppState::notify_ui(&state);
     fetch_catalog_async(&state);
 
+    if let Some(dir) = std::env::var_os("TLD_SCREENSHOT_DIR").map(std::path::PathBuf::from) {
+        schedule_screenshots(app.clone(), window.clone(), stack.clone(), dir);
+    }
+
     window.present();
+}
+
+fn schedule_screenshots(
+    app: adw::Application,
+    window: adw::ApplicationWindow,
+    stack: adw::ViewStack,
+    dir: std::path::PathBuf,
+) {
+    let _ = std::fs::create_dir_all(&dir);
+    let pages = ["overview", "workshop", "modpacks", "settings"];
+    let idx = Rc::new(RefCell::new(0usize));
+
+    glib::timeout_add_local(std::time::Duration::from_millis(3200), move || {
+        let cur = *idx.borrow();
+        if cur >= pages.len() {
+            app.quit();
+            return glib::ControlFlow::Break;
+        }
+
+        let name = pages[cur];
+        stack.set_visible_child_name(name);
+
+        let dir_c = dir.clone();
+        let win_c = window.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(450), move || {
+            let paintable = gtk::WidgetPaintable::new(Some(&win_c));
+            let snapshot = gtk::Snapshot::new();
+            paintable.snapshot(&snapshot, WINDOW_WIDTH as f64, WINDOW_HEIGHT as f64);
+            if let Some(node) = snapshot.to_node() {
+                if let Some(renderer) = win_c.renderer() {
+                    let bounds = gtk::graphene::Rect::new(
+                        0.0,
+                        0.0,
+                        WINDOW_WIDTH as f32,
+                        WINDOW_HEIGHT as f32,
+                    );
+                    let tex = renderer.render_texture(&node, Some(&bounds));
+                    let _ = tex.save_to_png(dir_c.join(format!("{name}.png")));
+                }
+            }
+        });
+
+        *idx.borrow_mut() = cur + 1;
+        glib::ControlFlow::Continue
+    });
 }
 
 pub fn fetch_catalog_async(state: &Rc<RefCell<AppState>>) {

@@ -1,5 +1,5 @@
 pkgname=tld-linux
-pkgver=1.0.0
+pkgver=0.1.0
 pkgrel=1
 pkgdesc="Native Linux GTK4/Libadwaita mod loader and workshop manager for The Long Drive"
 arch=('x86_64' 'aarch64')

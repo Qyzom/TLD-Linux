@@ -320,8 +320,8 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     format!("{}  •  v{}", m.author, m.version)
                 };
                 let row = adw::ActionRow::builder()
-                    .title(&m.name)
-                    .subtitle(&subtitle)
+                    .title(glib::markup_escape_text(&m.name))
+                    .subtitle(glib::markup_escape_text(&subtitle))
                     .activatable(true)
                     .build();
                 list_box.append(&row);
