@@ -300,7 +300,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                             return;
                         }
                         if let Ok(bytes) = res {
-                            set_preview_bytes(&frame_c, &pic, &bytes, 240, 175);
+                            set_preview_bytes(&frame_c, &pic, &bytes, 290, 216);
                         }
                     },
                 );

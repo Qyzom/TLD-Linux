@@ -277,7 +277,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                             return;
                         }
                         if let Ok(bytes) = res {
-                            set_preview_bytes(&frame_c, &pic, &bytes, 240, 175);
+                            set_preview_bytes(&frame_c, &pic, &bytes, 260, 166);
                         }
                     },
                 );
