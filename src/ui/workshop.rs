@@ -178,10 +178,13 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
     let filtered_mods: Rc<RefCell<Vec<WorkshopMod>>> = Rc::new(RefCell::new(Vec::new()));
     let selected_mod: Rc<RefCell<Option<WorkshopMod>>> = Rc::new(RefCell::new(None));
+    let installing_mod: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
     let update_detail = {
         let state = Rc::clone(state);
         let selected_mod = Rc::clone(&selected_mod);
+        let installing_mod = Rc::clone(&installing_mod);
+        let progress_c = progress.clone();
         let empty_status = empty_status.clone();
         let detail_content = detail_content.clone();
         let title_label = title_label.clone();
@@ -208,6 +211,9 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
             empty_status.set_visible(false);
             detail_content.set_visible(true);
+
+            let is_this_installing = installing_mod.borrow().as_deref() == Some(&m.name);
+            progress_c.widget().set_visible(is_this_installing);
 
             title_label.set_text(&m.name);
             author_row.set_subtitle(&glib::markup_escape_text(if m.author.is_empty() {
@@ -450,58 +456,62 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     {
         let state = Rc::clone(state);
         let selected_mod = Rc::clone(&selected_mod);
-        let install_btn_ref = install_btn.clone();
-        let prog_ref = progress.clone();
-        install_btn.connect_clicked(move |_| {
-            let Some(m) = selected_mod.borrow().clone() else {
-                return;
-            };
-            let (prefix, client, mut cfg, catalog) = {
-                let st = state.borrow();
-                (
-                    st.discovery.prefix_user_path.clone(),
-                    st.http.clone(),
-                    st.config.clone(),
-                    st.workshop_mods.clone(),
-                )
-            };
-            let Some(pp) = prefix else {
-                state.borrow_mut().show_toast("Proton prefix path not found");
-                return;
-            };
+            let install_btn_ref = install_btn.clone();
+            let prog_ref = progress.clone();
+            let installing_ref = Rc::clone(&installing_mod);
+            install_btn.connect_clicked(move |_| {
+                let Some(m) = selected_mod.borrow().clone() else {
+                    return;
+                };
+                let (prefix, client, mut cfg, catalog) = {
+                    let st = state.borrow();
+                    (
+                        st.discovery.prefix_user_path.clone(),
+                        st.http.clone(),
+                        st.config.clone(),
+                        st.workshop_mods.clone(),
+                    )
+                };
+                let Some(pp) = prefix else {
+                    state.borrow_mut().show_toast("Proton prefix path not found");
+                    return;
+                };
 
-            install_btn_ref.set_sensitive(false);
-            prog_ref.start();
-            state
-                .borrow_mut()
-                .log(format!("Installing mod '{}'...", m.name));
+                *installing_ref.borrow_mut() = Some(m.name.clone());
+                install_btn_ref.set_sensitive(false);
+                prog_ref.start();
+                state
+                    .borrow_mut()
+                    .log(format!("Installing mod '{}'...", m.name));
 
-            let state_done = Rc::clone(&state);
-            let btn_done = install_btn_ref.clone();
-            let prog_step = prog_ref.clone();
-            let prog_done = prog_ref.clone();
-            let mod_name = m.name.clone();
+                let state_done = Rc::clone(&state);
+                let btn_done = install_btn_ref.clone();
+                let prog_step = prog_ref.clone();
+                let prog_done = prog_ref.clone();
+                let installing_done = Rc::clone(&installing_ref);
+                let mod_name = m.name.clone();
 
-            spawn_bg_progress(
-                move |tx| {
-                    let res = install_workshop_mod_with_progress(
-                        &client,
-                        &m,
-                        &pp,
-                        &mut cfg,
-                        &catalog,
-                        |frac| {
-                            let _ = tx.send(BgMsg::Progress(frac, String::new()));
-                        },
-                    );
-                    (res, cfg)
-                },
-                move |frac, _| {
-                    prog_step.set_target(frac);
-                },
-                move |(res, new_cfg)| {
-                    btn_done.set_sensitive(true);
-                    prog_done.finish();
+                spawn_bg_progress(
+                    move |tx| {
+                        let res = install_workshop_mod_with_progress(
+                            &client,
+                            &m,
+                            &pp,
+                            &mut cfg,
+                            &catalog,
+                            |frac| {
+                                let _ = tx.send(BgMsg::Progress(frac, String::new()));
+                            },
+                        );
+                        (res, cfg)
+                    },
+                    move |frac, _| {
+                        prog_step.set_target(frac);
+                    },
+                    move |(res, new_cfg)| {
+                        *installing_done.borrow_mut() = None;
+                        btn_done.set_sensitive(true);
+                        prog_done.finish();
                     {
                         let mut st = state_done.borrow_mut();
                         match res {

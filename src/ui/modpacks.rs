@@ -204,10 +204,13 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     paned.set_end_child(Some(&right_scroll));
 
     let selected_pack: Rc<RefCell<Option<WorkshopMod>>> = Rc::new(RefCell::new(None));
+    let installing_pack: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
     let update_detail = {
         let state = Rc::clone(state);
         let selected_pack = Rc::clone(&selected_pack);
+        let installing_pack = Rc::clone(&installing_pack);
+        let progress_c = progress.clone();
         let empty_status = empty_status.clone();
         let detail_content = detail_content.clone();
         let title_label = title_label.clone();
@@ -228,6 +231,8 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             };
             empty_status.set_visible(false);
             detail_content.set_visible(true);
+            let is_this_installing = installing_pack.borrow().as_deref() == Some(&p.name);
+            progress_c.widget().set_visible(is_this_installing);
             title_label.set_text(&p.name);
             author_row.set_subtitle(&glib::markup_escape_text(if p.author.is_empty() {
                 "Unknown"
@@ -335,6 +340,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let selected_pack = Rc::clone(&selected_pack);
         let btn_ref = install_btn.clone();
         let prog_ref = progress.clone();
+        let installing_ref = Rc::clone(&installing_pack);
         install_btn.connect_clicked(move |_| {
             let Some(p) = selected_pack.borrow().clone() else {
                 return;
@@ -352,6 +358,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 return;
             };
 
+            *installing_ref.borrow_mut() = Some(p.name.clone());
             btn_ref.set_sensitive(false);
             prog_ref.start();
             state
@@ -362,6 +369,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let btn_done = btn_ref.clone();
             let prog_step = prog_ref.clone();
             let prog_done = prog_ref.clone();
+            let installing_done = Rc::clone(&installing_ref);
             let pack_name = p.name.clone();
 
             spawn_bg_progress(
@@ -375,6 +383,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     prog_step.set_target(frac);
                 },
                 move |(res, new_cfg)| {
+                    *installing_done.borrow_mut() = None;
                     btn_done.set_sensitive(true);
                     prog_done.finish();
                     {
