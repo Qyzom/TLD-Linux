@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
-    paned.set_position(265);
+    paned.set_position(295);
     paned.set_shrink_start_child(false);
     paned.set_shrink_end_child(false);
     paned.set_resize_start_child(false);
@@ -20,7 +20,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     left_box.set_margin_bottom(12);
     left_box.set_margin_start(12);
     left_box.set_margin_end(8);
-    left_box.set_size_request(255, -1);
+    left_box.set_size_request(285, -1);
 
     let search_entry = gtk::SearchEntry::builder()
         .placeholder_text("Search workshop mods...")
@@ -75,7 +75,8 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let header_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let title_label = gtk::Label::builder()
         .xalign(0.0)
-        .wrap(true)
+        .single_line_mode(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
         .hexpand(true)
         .css_classes(["title-1"])
         .build();
@@ -97,13 +98,13 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     header_row.append(&remove_btn);
 
     let progress_bar = gtk::ProgressBar::builder()
-        .show_text(true)
+        .show_text(false)
         .build();
     progress_bar.set_visible(false);
 
     // Compact preview + metadata card side by side
     let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    let (preview_frame, preview_picture) = make_framed_preview(220, 135);
+    let (preview_frame, preview_picture) = make_framed_preview(240, 150);
 
     let meta_group = adw::PreferencesGroup::new();
     meta_group.set_hexpand(true);
@@ -460,7 +461,6 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             install_btn_ref.set_sensitive(false);
             prog_ref.set_visible(true);
             prog_ref.set_fraction(0.0);
-            prog_ref.set_text(Some(&format!("Downloading {}...", m.name)));
             state
                 .borrow_mut()
                 .log(format!("Installing mod '{}'...", m.name));
@@ -480,22 +480,17 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                         &mut cfg,
                         &catalog,
                         |frac| {
-                            let label = match frac {
-                                Some(f) => format!("Downloading... {:.0}%", f * 100.0),
-                                None => "Downloading...".to_string(),
-                            };
-                            let _ = tx.send(BgMsg::Progress(frac, label));
+                            let _ = tx.send(BgMsg::Progress(frac, String::new()));
                         },
                     );
                     (res, cfg)
                 },
-                move |frac, text| {
+                move |frac, _| {
                     if let Some(f) = frac {
                         prog_step.set_fraction(f);
                     } else {
                         prog_step.pulse();
                     }
-                    prog_step.set_text(Some(&text));
                 },
                 move |(res, new_cfg)| {
                     btn_done.set_sensitive(true);

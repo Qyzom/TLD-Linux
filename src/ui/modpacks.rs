@@ -93,7 +93,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
 fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
-    paned.set_position(255);
+    paned.set_position(285);
     paned.set_shrink_start_child(false);
     paned.set_shrink_end_child(false);
     paned.set_resize_start_child(false);
@@ -111,7 +111,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .margin_bottom(12)
         .margin_start(12)
         .margin_end(8)
-        .width_request(245)
+        .width_request(275)
         .vexpand(true)
         .child(&list_box)
         .build();
@@ -142,7 +142,8 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let header_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let title_label = gtk::Label::builder()
         .xalign(0.0)
-        .wrap(true)
+        .single_line_mode(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
         .hexpand(true)
         .css_classes(["title-1"])
         .build();
@@ -154,11 +155,11 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     header_row.append(&title_label);
     header_row.append(&install_btn);
 
-    let progress_bar = gtk::ProgressBar::builder().show_text(true).build();
+    let progress_bar = gtk::ProgressBar::builder().show_text(false).build();
     progress_bar.set_visible(false);
 
     let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    let (preview_frame, preview_picture) = make_framed_preview(220, 135);
+    let (preview_frame, preview_picture) = make_framed_preview(240, 150);
 
     let meta_group = adw::PreferencesGroup::new();
     meta_group.set_hexpand(true);
@@ -359,7 +360,6 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             btn_ref.set_sensitive(false);
             prog_ref.set_visible(true);
             prog_ref.set_fraction(0.0);
-            prog_ref.set_text(Some("Downloading modpack..."));
             state
                 .borrow_mut()
                 .log(format!("Installing modpack '{}'...", p.name));
@@ -372,19 +372,15 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
             spawn_bg_progress(
                 move |tx| {
-                    let res = install_modpack(&client, &p, &pp, &mut cfg, &catalog, |frac, msg| {
-                        let _ = tx.send(BgMsg::Progress(
-                            Some(frac),
-                            format!("Installing {msg}..."),
-                        ));
+                    let res = install_modpack(&client, &p, &pp, &mut cfg, &catalog, |frac, _| {
+                        let _ = tx.send(BgMsg::Progress(Some(frac), String::new()));
                     });
                     (res, cfg)
                 },
-                move |frac, text| {
+                move |frac, _| {
                     if let Some(f) = frac {
                         prog_step.set_fraction(f);
                     }
-                    prog_step.set_text(Some(&text));
                 },
                 move |(res, new_cfg)| {
                     btn_done.set_sensitive(true);
@@ -429,7 +425,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
 fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
-    paned.set_position(255);
+    paned.set_position(285);
     paned.set_shrink_start_child(false);
     paned.set_shrink_end_child(false);
     paned.set_resize_start_child(false);
@@ -447,7 +443,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .margin_bottom(12)
         .margin_start(12)
         .margin_end(8)
-        .width_request(245)
+        .width_request(275)
         .vexpand(true)
         .child(&list_box)
         .build();
@@ -492,7 +488,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     action_bar.append(&spacer);
     action_bar.append(&delete_btn);
 
-    let progress_bar = gtk::ProgressBar::builder().show_text(true).build();
+    let progress_bar = gtk::ProgressBar::builder().show_text(false).build();
     progress_bar.set_visible(false);
 
     let name_group = adw::PreferencesGroup::builder()
@@ -609,7 +605,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             for p in &packs {
                 let row = adw::ActionRow::builder()
                     .title(glib::markup_escape_text(&p.name))
-                    .subtitle(format!("{} mods  •  {}", p.mods.len(), p.file_name))
+                    .subtitle(format!("{} mods", p.mods.len()))
                     .activatable(true)
                     .build();
                 list_box.append(&row);
@@ -736,7 +732,6 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             apply_btn_ref.set_sensitive(false);
             prog_ref.set_visible(true);
             prog_ref.set_fraction(0.0);
-            prog_ref.set_text(Some("Applying modpack..."));
 
             let state_done = Rc::clone(&state);
             let btn_done = apply_btn_ref.clone();
@@ -745,16 +740,15 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
             spawn_bg_progress(
                 move |tx| {
-                    let res = apply_mod_list(&client, &mods_vec, &pp, &mut cfg, &catalog, |f, m| {
-                        let _ = tx.send(BgMsg::Progress(Some(f), format!("Applying {m}...")));
+                    let res = apply_mod_list(&client, &mods_vec, &pp, &mut cfg, &catalog, |f, _| {
+                        let _ = tx.send(BgMsg::Progress(Some(f), String::new()));
                     });
                     (res, cfg)
                 },
-                move |frac, text| {
+                move |frac, _| {
                     if let Some(f) = frac {
                         prog_step.set_fraction(f);
                     }
-                    prog_step.set_text(Some(&text));
                 },
                 move |(res, new_cfg)| {
                     btn_done.set_sensitive(true);

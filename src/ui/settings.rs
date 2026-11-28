@@ -59,7 +59,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     loader_row.add_suffix(&loader_btn_box);
 
     let loader_progress = gtk::ProgressBar::builder()
-        .show_text(true)
+        .show_text(false)
         .margin_top(4)
         .margin_bottom(4)
         .build();
@@ -341,7 +341,6 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             install_btn_ref.set_sensitive(false);
             prog_ref.set_visible(true);
             prog_ref.set_fraction(0.0);
-            prog_ref.set_text(Some("Starting TLDLoader installation..."));
             state.borrow_mut().log("Starting TLDLoader installation...");
 
             let state_done = Rc::clone(&state);
@@ -356,18 +355,17 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     let res = install_loader(&client, &gp, &pp, |msg| {
                         step_idx += 1.0;
                         let frac = (step_idx / 6.0).min(0.95);
-                        let _ = tx.send(BgMsg::Progress(Some(frac), msg.to_string()));
+                        let _ = tx.send(BgMsg::Progress(Some(frac), String::new()));
                         steps.push(msg.to_string());
                     });
                     (res, steps)
                 },
-                move |frac, text| {
+                move |frac, _| {
                     if let Some(f) = frac {
                         prog_step.set_fraction(f);
                     } else {
                         prog_step.pulse();
                     }
-                    prog_step.set_text(Some(&text));
                 },
                 move |(res, steps)| {
                     btn_done.set_sensitive(true);
@@ -458,20 +456,46 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         });
     }
 
-    // Auto-detect button
+    // Auto-detect button with smooth loading animation
     {
         let state = Rc::clone(state);
+        let auto_btn_ref = auto_btn.clone();
         auto_btn.connect_clicked(move |_| {
+            auto_btn_ref.set_sensitive(false);
+            let spinner = gtk::Spinner::new();
+            spinner.start();
+            let box_sp = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            box_sp.append(&spinner);
+            box_sp.append(&gtk::Label::new(Some("Detecting...")));
+            auto_btn_ref.set_child(Some(&box_sp));
+
             {
                 let mut st = state.borrow_mut();
                 st.config.steam_path = None;
                 st.config.game_path = None;
                 st.config.prefix_user_path = None;
-                st.redetect();
-                st.log("Cleared manual overrides and re-ran auto-detection");
-                st.show_toast("Auto-detection complete");
             }
-            AppState::notify_ui(&state);
+
+            let state_done = Rc::clone(&state);
+            let btn_done = auto_btn_ref.clone();
+            crate::ui::spawn_bg(
+                move || {
+                    std::thread::sleep(std::time::Duration::from_millis(450));
+                    crate::core::steam::discover_environment(None, None, None)
+                },
+                move |disc| {
+                    btn_done.set_label("Auto-Detect All");
+                    btn_done.set_sensitive(true);
+                    {
+                        let mut st = state_done.borrow_mut();
+                        st.discovery = disc;
+                        st.refresh_local_state();
+                        st.log("Cleared manual overrides and re-ran auto-detection");
+                        st.show_toast("Auto-detection complete");
+                    }
+                    AppState::notify_ui(&state_done);
+                },
+            );
         });
     }
 

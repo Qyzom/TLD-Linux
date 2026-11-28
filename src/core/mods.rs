@@ -496,11 +496,7 @@ where
 
     // Standard .txt modpack manifest (one .dll filename per line)
     let raw = String::from_utf8_lossy(&bytes).into_owned();
-    let target_name = if modpack.file_name.trim().is_empty() {
-        format!("{}.txt", sanitize_folder_name(&modpack.name))
-    } else {
-        sanitized_file_name(&modpack.file_name, &modpack.link)?
-    };
+    let target_name = format!("{}.txt", sanitize_folder_name(&modpack.name));
     fs::write(mp_dir.join(&target_name), raw.as_bytes())?;
 
     let mod_files = parse_modpack_txt(&raw);
@@ -520,6 +516,26 @@ where
 {
     let m_dir = mods_dir(prefix_user_path);
     fs::create_dir_all(&m_dir)?;
+
+    // Disable any currently enabled mods that are NOT in the modpack
+    let desired: HashSet<String> = mod_files.iter().map(|s| s.to_ascii_lowercase()).collect();
+    if let Ok(entries) = fs::read_dir(&m_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            if let Some(raw_name) = path.file_name().and_then(|n| n.to_str()) {
+                if !raw_name.ends_with(".disabled")
+                    && raw_name.to_ascii_lowercase().ends_with(".dll")
+                    && !desired.contains(&raw_name.to_ascii_lowercase())
+                {
+                    let _ = set_mod_enabled(&path, false, config);
+                }
+            }
+        }
+    }
+
     let total = mod_files.len().max(1);
     let mut installed_count = 0usize;
     let mut missing = Vec::new();

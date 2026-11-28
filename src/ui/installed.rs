@@ -41,7 +41,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     bar.append(&spacer);
     bar.append(&open_folder_btn);
 
-    let progress_bar = gtk::ProgressBar::builder().show_text(true).build();
+    let progress_bar = gtk::ProgressBar::builder().show_text(false).build();
     progress_bar.set_visible(false);
 
     let list_box = gtk::ListBox::builder()
@@ -305,7 +305,6 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             btn_ref.set_sensitive(false);
             prog_ref.set_visible(true);
             prog_ref.set_fraction(0.0);
-            prog_ref.set_text(Some("Updating mods..."));
 
             let state_done = Rc::clone(&state);
             let btn_done = btn_ref.clone();
@@ -329,11 +328,12 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     }
                     (updated, errors, cfg)
                 },
-                move |frac, text| {
+                move |frac, _| {
                     if let Some(f) = frac {
                         prog_step.set_fraction(f);
+                    } else {
+                        prog_step.pulse();
                     }
-                    prog_step.set_text(Some(&text));
                 },
                 move |(updated, errors, new_cfg)| {
                     btn_done.set_sensitive(true);

@@ -1,11 +1,11 @@
-use crate::core::steam::launch_game;
+use crate::core::steam::{discover_environment, launch_game};
 use crate::core::workshop::{fetch_modpacks, fetch_mods};
 use crate::ui::{installed, modpacks, settings, spawn_bg, workshop, AppState};
 use adw::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub const WINDOW_WIDTH: i32 = 960;
+pub const WINDOW_WIDTH: i32 = 1160;
 pub const WINDOW_HEIGHT: i32 = 640;
 
 const APP_ICON_SVG: &[u8] = include_bytes!("../../assets/icons/tld-linux.svg");
@@ -75,13 +75,13 @@ pub fn build_ui(app: &adw::Application) {
 
     // Left navigation sidebar
     let sidebar_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    sidebar_box.set_width_request(180);
+    sidebar_box.set_width_request(190);
 
     let nav_list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::Single)
         .css_classes(["navigation-sidebar"])
-        .margin_top(10)
-        .margin_bottom(10)
+        .margin_top(8)
+        .margin_bottom(8)
         .margin_start(8)
         .margin_end(8)
         .vexpand(true)
@@ -91,8 +91,8 @@ pub fn build_ui(app: &adw::Application) {
 
     for item in NAV_ITEMS {
         let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        row_box.set_margin_top(10);
-        row_box.set_margin_bottom(10);
+        row_box.set_margin_top(9);
+        row_box.set_margin_bottom(9);
         row_box.set_margin_start(10);
         row_box.set_margin_end(10);
 
@@ -127,6 +127,17 @@ pub fn build_ui(app: &adw::Application) {
         });
     }
 
+    let play_btn = gtk::Button::builder()
+        .icon_name("media-playback-start-symbolic")
+        .label("Play")
+        .css_classes(["suggested-action", "pill"])
+        .margin_start(14)
+        .margin_end(14)
+        .margin_bottom(10)
+        .height_request(40)
+        .tooltip_text("Launch The Long Drive via Steam")
+        .build();
+
     let version_label = gtk::Label::builder()
         .label(concat!("TLD-Linux v", env!("CARGO_PKG_VERSION")))
         .css_classes(["dim-label", "caption"])
@@ -134,6 +145,7 @@ pub fn build_ui(app: &adw::Application) {
         .build();
 
     sidebar_box.append(&nav_list);
+    sidebar_box.append(&play_btn);
     sidebar_box.append(&version_label);
 
     let separator = gtk::Separator::new(gtk::Orientation::Vertical);
@@ -145,16 +157,11 @@ pub fn build_ui(app: &adw::Application) {
     body_box.append(&separator);
     body_box.append(&stack);
 
-    let title_widget = adw::WindowTitle::new("TLD-Linux", "Mod Loader & Workshop Manager");
     let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&title_widget));
-
-    let play_btn = gtk::Button::builder()
-        .icon_name("media-playback-start-symbolic")
-        .label("Play")
-        .css_classes(["suggested-action"])
-        .tooltip_text("Launch The Long Drive via Steam")
-        .build();
+    header.set_title_widget(Some(&gtk::Label::builder()
+        .label("TLD-Linux")
+        .css_classes(["title"])
+        .build()));
 
     let refresh_icon = gtk::Image::from_icon_name("view-refresh-symbolic");
     let refresh_spinner = gtk::Spinner::new();
@@ -165,11 +172,11 @@ pub fn build_ui(app: &adw::Application) {
 
     let refresh_btn = gtk::Button::builder()
         .child(&refresh_stack)
+        .css_classes(["flat"])
         .tooltip_text("Refresh environment and workshop catalog")
         .build();
 
     header.pack_end(&refresh_btn);
-    header.pack_end(&play_btn);
 
     let toolbar_view = adw::ToolbarView::new();
     toolbar_view.add_top_bar(&header);
@@ -233,19 +240,14 @@ pub fn build_ui(app: &adw::Application) {
         });
     }
 
-    // Wire refresh button with spin animation
+    // Wire refresh button with non-blocking background discovery + spin animation
     {
         let state = Rc::clone(&state);
         let refresh_btn_c = refresh_btn.clone();
         let refresh_stack_c = refresh_stack.clone();
         let refresh_spinner_c = refresh_spinner.clone();
         refresh_btn.connect_clicked(move |_| {
-            {
-                let mut st = state.borrow_mut();
-                st.redetect();
-                st.log("Refreshing workshop catalog...");
-            }
-            AppState::notify_ui(&state);
+            state.borrow_mut().log("Refreshing environment and catalog...");
             fetch_catalog_async(
                 &state,
                 Some((
@@ -253,6 +255,7 @@ pub fn build_ui(app: &adw::Application) {
                     refresh_stack_c.clone(),
                     refresh_spinner_c.clone(),
                 )),
+                true,
             );
         });
     }
@@ -262,6 +265,7 @@ pub fn build_ui(app: &adw::Application) {
     fetch_catalog_async(
         &state,
         Some((refresh_btn, refresh_stack, refresh_spinner)),
+        false,
     );
 
     if let Some(dir) = std::env::var_os("TLD_SCREENSHOT_DIR").map(std::path::PathBuf::from) {
@@ -286,7 +290,7 @@ fn schedule_screenshots(
     ];
     let idx = Rc::new(RefCell::new(0usize));
 
-    glib::timeout_add_local(std::time::Duration::from_millis(2500), move || {
+    glib::timeout_add_local(std::time::Duration::from_millis(2600), move || {
         let cur = *idx.borrow();
         if cur >= targets.len() {
             app.quit();
@@ -326,6 +330,7 @@ fn schedule_screenshots(
 pub fn fetch_catalog_async(
     state: &Rc<RefCell<AppState>>,
     spinner_ui: Option<(gtk::Button, gtk::Stack, gtk::Spinner)>,
+    also_redetect: bool,
 ) {
     if let Some((ref btn, ref st, ref sp)) = spinner_ui {
         btn.set_sensitive(false);
@@ -333,19 +338,34 @@ pub fn fetch_catalog_async(
         sp.start();
     }
 
-    let (client, cache_dir) = {
+    let (client, cache_dir, cfg_steam, cfg_game, cfg_prefix) = {
         let st = state.borrow();
-        (st.http.clone(), st.cache_dir.clone())
+        (
+            st.http.clone(),
+            st.cache_dir.clone(),
+            st.config.steam_path.clone(),
+            st.config.game_path.clone(),
+            st.config.prefix_user_path.clone(),
+        )
     };
     let state_clone = Rc::clone(state);
 
     spawn_bg(
         move || {
+            let new_disc = if also_redetect {
+                Some(discover_environment(
+                    cfg_steam.as_deref(),
+                    cfg_game.as_deref(),
+                    cfg_prefix.as_deref(),
+                ))
+            } else {
+                None
+            };
             let mods_res = fetch_mods(&client, cache_dir.as_deref());
             let packs_res = fetch_modpacks(&client, cache_dir.as_deref());
-            (mods_res, packs_res)
+            (new_disc, mods_res, packs_res)
         },
-        move |(mods_res, packs_res)| {
+        move |(new_disc, mods_res, packs_res)| {
             if let Some((btn, st, sp)) = spinner_ui {
                 sp.stop();
                 st.set_visible_child_name("idle");
@@ -353,6 +373,9 @@ pub fn fetch_catalog_async(
             }
             {
                 let mut st = state_clone.borrow_mut();
+                if let Some(disc) = new_disc {
+                    st.discovery = disc;
+                }
                 match mods_res {
                     Ok(mods) => {
                         st.log(format!("Loaded {} workshop mods", mods.len()));

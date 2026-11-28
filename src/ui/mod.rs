@@ -227,12 +227,15 @@ where
 pub fn make_framed_preview(width: i32, height: i32) -> (gtk::Frame, gtk::Picture) {
     let pic = gtk::Picture::builder()
         .can_shrink(true)
-        .content_fit(gtk::ContentFit::Cover)
+        .content_fit(gtk::ContentFit::Contain)
         .width_request(width)
         .height_request(height)
         .build();
     let frame = gtk::Frame::builder()
         .halign(gtk::Align::Start)
+        .valign(gtk::Align::Start)
+        .width_request(width)
+        .height_request(height)
         .child(&pic)
         .build();
     frame.set_overflow(gtk::Overflow::Hidden);
