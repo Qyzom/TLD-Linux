@@ -1,6 +1,6 @@
 use crate::core::patcher::{install_loader, uninstall_loader, LoaderStatus};
-use crate::core::steam::{launch_game, RECOMMENDED_LAUNCH_OPTIONS};
-use crate::ui::{spawn_bg_progress, AppState, BgMsg};
+use crate::core::steam::RECOMMENDED_LAUNCH_OPTIONS;
+use crate::ui::{spawn_bg_progress, AppState, BgMsg, SmoothProgress};
 use adw::prelude::*;
 use gtk::gio;
 use std::cell::RefCell;
@@ -58,12 +58,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     loader_btn_box.append(&uninstall_btn);
     loader_row.add_suffix(&loader_btn_box);
 
-    let loader_progress = gtk::ProgressBar::builder()
-        .show_text(false)
-        .margin_top(4)
-        .margin_bottom(4)
-        .build();
-    loader_progress.set_visible(false);
+    let loader_progress = SmoothProgress::new();
 
     let launch_opts_row = adw::ActionRow::builder()
         .title("Steam Launch Options")
@@ -78,22 +73,8 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .build();
     launch_opts_row.add_suffix(&copy_opts_btn);
 
-    let play_row = adw::ActionRow::builder()
-        .title("Launch Game")
-        .subtitle("Start The Long Drive via Steam")
-        .build();
-    play_row.add_prefix(&gtk::Image::from_icon_name("applications-games-symbolic"));
-    let play_btn = gtk::Button::builder()
-        .icon_name("media-playback-start-symbolic")
-        .label("Play")
-        .valign(gtk::Align::Center)
-        .css_classes(["suggested-action"])
-        .build();
-    play_row.add_suffix(&play_btn);
-
     loader_group.add(&loader_row);
     loader_group.add(&launch_opts_row);
-    loader_group.add(&play_row);
 
     // 2. Environment & Paths
     let paths_group = adw::PreferencesGroup::builder()
@@ -184,7 +165,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     logs_group.add(&log_frame);
 
     root.append(&loader_group);
-    root.append(&loader_progress);
+    root.append(loader_progress.widget());
     root.append(&paths_group);
     root.append(&prefs_group);
     root.append(&logs_group);
@@ -208,7 +189,6 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let launch_opts_row = launch_opts_row.clone();
         let install_btn = install_btn.clone();
         let uninstall_btn = uninstall_btn.clone();
-        let play_btn = play_btn.clone();
         let log_buffer = log_buffer.clone();
 
         let hook: Rc<dyn Fn()> = Rc::new(move || {
@@ -263,7 +243,6 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let can_install =
                 st.discovery.game_path.is_some() && st.discovery.prefix_user_path.is_some();
             install_btn.set_sensitive(can_install);
-            play_btn.set_sensitive(st.discovery.game_path.is_some());
 
             match &st.loader_status {
                 LoaderStatus::NotInstalled => {
@@ -339,8 +318,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 return;
             };
             install_btn_ref.set_sensitive(false);
-            prog_ref.set_visible(true);
-            prog_ref.set_fraction(0.0);
+            prog_ref.start();
             state.borrow_mut().log("Starting TLDLoader installation...");
 
             let state_done = Rc::clone(&state);
@@ -361,15 +339,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     (res, steps)
                 },
                 move |frac, _| {
-                    if let Some(f) = frac {
-                        prog_step.set_fraction(f);
-                    } else {
-                        prog_step.pulse();
-                    }
+                    prog_step.set_target(frac);
                 },
                 move |(res, steps)| {
                     btn_done.set_sensitive(true);
-                    prog_done.set_visible(false);
+                    prog_done.finish();
                     {
                         let mut st = state_done.borrow_mut();
                         for s in steps {
@@ -438,25 +412,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         });
     }
 
-    // Play button
-    {
-        let state = Rc::clone(state);
-        play_btn.connect_clicked(move |_| {
-            let kind = state.borrow().discovery.steam_kind;
-            match launch_game(kind) {
-                Ok(()) => {
-                    state.borrow_mut().log("Launched The Long Drive via Steam");
-                }
-                Err(e) => {
-                    let mut st = state.borrow_mut();
-                    st.log(format!("Failed to launch game: {e:#}"));
-                    st.show_toast("Could not launch Steam");
-                }
-            }
-        });
-    }
-
-    // Auto-detect button with smooth loading animation
+    // Auto-detect button with smooth centered loading animation
     {
         let state = Rc::clone(state);
         let auto_btn_ref = auto_btn.clone();
@@ -465,6 +421,8 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let spinner = gtk::Spinner::new();
             spinner.start();
             let box_sp = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            box_sp.set_halign(gtk::Align::Center);
+            box_sp.set_valign(gtk::Align::Center);
             box_sp.append(&spinner);
             box_sp.append(&gtk::Label::new(Some("Detecting...")));
             auto_btn_ref.set_child(Some(&box_sp));

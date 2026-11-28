@@ -3,7 +3,7 @@ use crate::core::mods::{
     InstalledModEntry,
 };
 use crate::core::workshop::{fetch_image_cached, WorkshopMod};
-use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg};
+use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg, SmoothProgress};
 use adw::prelude::*;
 use gtk::{gdk, gio};
 use std::cell::RefCell;
@@ -41,8 +41,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     bar.append(&spacer);
     bar.append(&open_folder_btn);
 
-    let progress_bar = gtk::ProgressBar::builder().show_text(false).build();
-    progress_bar.set_visible(false);
+    let progress = SmoothProgress::new();
 
     let list_box = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -64,7 +63,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .build();
 
     root.append(&bar);
-    root.append(&progress_bar);
+    root.append(progress.widget());
     root.append(&empty_status);
     root.append(&scroll);
 
@@ -269,7 +268,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     {
         let state = Rc::clone(state);
         let btn_ref = update_all_btn.clone();
-        let prog_ref = progress_bar.clone();
+        let prog_ref = progress.clone();
         update_all_btn.connect_clicked(move |_| {
             let (to_update, pp, client, mut cfg, catalog) = {
                 let st = state.borrow();
@@ -303,8 +302,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             }
 
             btn_ref.set_sensitive(false);
-            prog_ref.set_visible(true);
-            prog_ref.set_fraction(0.0);
+            prog_ref.start();
 
             let state_done = Rc::clone(&state);
             let btn_done = btn_ref.clone();
@@ -319,7 +317,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     for (i, m) in to_update.iter().enumerate() {
                         let _ = tx.send(BgMsg::Progress(
                             Some((i as f64 + 0.5) / total as f64),
-                            format!("Updating {} ({}/{})...", m.name, i + 1, total),
+                            String::new(),
                         ));
                         match install_workshop_mod(&client, m, &pp, &mut cfg, &catalog) {
                             Ok(_) => updated += 1,
@@ -329,15 +327,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     (updated, errors, cfg)
                 },
                 move |frac, _| {
-                    if let Some(f) = frac {
-                        prog_step.set_fraction(f);
-                    } else {
-                        prog_step.pulse();
-                    }
+                    prog_step.set_target(frac);
                 },
                 move |(updated, errors, new_cfg)| {
                     btn_done.set_sensitive(true);
-                    prog_done.set_visible(false);
+                    prog_done.finish();
                     {
                         let mut st = state_done.borrow_mut();
                         st.config = new_cfg;

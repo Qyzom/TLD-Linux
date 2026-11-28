@@ -224,21 +224,90 @@ where
     });
 }
 
-pub fn make_framed_preview(width: i32, height: i32) -> (gtk::Frame, gtk::Picture) {
+pub fn make_framed_preview(_width: i32, height: i32) -> (gtk::Frame, gtk::Picture) {
     let pic = gtk::Picture::builder()
         .can_shrink(true)
         .content_fit(gtk::ContentFit::Contain)
-        .width_request(width)
         .height_request(height)
+        .hexpand(false)
         .build();
     let frame = gtk::Frame::builder()
         .halign(gtk::Align::Start)
         .valign(gtk::Align::Start)
-        .width_request(width)
         .height_request(height)
         .child(&pic)
         .build();
     frame.set_overflow(gtk::Overflow::Hidden);
     frame.set_visible(false);
     (frame, pic)
+}
+
+#[derive(Clone)]
+pub struct SmoothProgress {
+    bar: gtk::ProgressBar,
+    target: Rc<std::cell::Cell<f64>>,
+    active: Rc<std::cell::Cell<bool>>,
+}
+
+impl SmoothProgress {
+    pub fn new() -> Self {
+        let bar = gtk::ProgressBar::builder().show_text(false).build();
+        bar.set_visible(false);
+        Self {
+            bar,
+            target: Rc::new(std::cell::Cell::new(0.0)),
+            active: Rc::new(std::cell::Cell::new(false)),
+        }
+    }
+
+    pub fn widget(&self) -> &gtk::ProgressBar {
+        &self.bar
+    }
+
+    pub fn start(&self) {
+        self.target.set(0.05);
+        self.bar.set_fraction(0.0);
+        self.bar.set_visible(true);
+        if self.active.replace(true) {
+            return;
+        }
+        let bar = self.bar.clone();
+        let target = Rc::clone(&self.target);
+        let active = Rc::clone(&self.active);
+        glib::timeout_add_local(Duration::from_millis(16), move || {
+            if !active.get() {
+                return glib::ControlFlow::Break;
+            }
+            let cur = bar.fraction();
+            let tgt = target.get().clamp(0.0, 1.0);
+            let next = if (tgt - cur).abs() < 0.004 {
+                tgt
+            } else {
+                cur + (tgt - cur) * 0.16
+            };
+            bar.set_fraction(next);
+            glib::ControlFlow::Continue
+        });
+    }
+
+    pub fn set_target(&self, frac: Option<f64>) {
+        if let Some(f) = frac {
+            self.target.set(f.clamp(0.0, 1.0));
+        } else {
+            let next = (self.target.get() + 0.06).min(0.92);
+            self.target.set(next);
+        }
+    }
+
+    pub fn finish(&self) {
+        self.active.set(false);
+        self.bar.set_fraction(1.0);
+        self.bar.set_visible(false);
+    }
+}
+
+impl Default for SmoothProgress {
+    fn default() -> Self {
+        Self::new()
+    }
 }

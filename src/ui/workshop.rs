@@ -1,6 +1,6 @@
 use crate::core::mods::{install_workshop_mod_with_progress, remove_mod};
 use crate::core::workshop::{collect_categories, fetch_image_cached, WorkshopMod};
-use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg};
+use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg, SmoothProgress};
 use adw::prelude::*;
 use gtk::gdk;
 use std::cell::RefCell;
@@ -97,10 +97,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     header_row.append(&install_btn);
     header_row.append(&remove_btn);
 
-    let progress_bar = gtk::ProgressBar::builder()
-        .show_text(false)
-        .build();
-    progress_bar.set_visible(false);
+    let progress = SmoothProgress::new();
 
     // Compact preview + metadata card side by side
     let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
@@ -125,9 +122,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     hero_box.append(&meta_group);
 
     // Description card
-    let desc_group = adw::PreferencesGroup::builder()
-        .title("Description")
-        .build();
+    let desc_group = adw::PreferencesGroup::new();
     let desc_label = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
@@ -165,7 +160,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     changelog_group.add(&changelog_card);
 
     detail_content.append(&header_row);
-    detail_content.append(&progress_bar);
+    detail_content.append(progress.widget());
     detail_content.append(&hero_box);
     detail_content.append(&desc_group);
     detail_content.append(&changelog_group);
@@ -434,12 +429,12 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         });
     }
 
-    // Install / Update button with progress bar
+    // Install / Update button with smooth progress bar
     {
         let state = Rc::clone(state);
         let selected_mod = Rc::clone(&selected_mod);
         let install_btn_ref = install_btn.clone();
-        let prog_ref = progress_bar.clone();
+        let prog_ref = progress.clone();
         install_btn.connect_clicked(move |_| {
             let Some(m) = selected_mod.borrow().clone() else {
                 return;
@@ -459,8 +454,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             };
 
             install_btn_ref.set_sensitive(false);
-            prog_ref.set_visible(true);
-            prog_ref.set_fraction(0.0);
+            prog_ref.start();
             state
                 .borrow_mut()
                 .log(format!("Installing mod '{}'...", m.name));
@@ -486,15 +480,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     (res, cfg)
                 },
                 move |frac, _| {
-                    if let Some(f) = frac {
-                        prog_step.set_fraction(f);
-                    } else {
-                        prog_step.pulse();
-                    }
+                    prog_step.set_target(frac);
                 },
                 move |(res, new_cfg)| {
                     btn_done.set_sensitive(true);
-                    prog_done.set_visible(false);
+                    prog_done.finish();
                     {
                         let mut st = state_done.borrow_mut();
                         match res {

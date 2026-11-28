@@ -334,3 +334,39 @@ pub fn launch_game(kind: Option<SteamInstallKind>) -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+pub fn find_tld_pids() -> Vec<u32> {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let mut pids = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(s) = name.to_str() else {
+            continue;
+        };
+        let Ok(pid) = s.parse::<u32>() else {
+            continue;
+        };
+        let cmd_path = entry.path().join("cmdline");
+        if let Ok(bytes) = fs::read(&cmd_path) {
+            let text = String::from_utf8_lossy(&bytes);
+            if text.contains("TheLongDrive.exe") {
+                pids.push(pid);
+            }
+        }
+    }
+    pids
+}
+
+pub fn is_tld_running() -> bool {
+    !find_tld_pids().is_empty()
+}
+
+pub fn stop_tld_game() -> anyhow::Result<()> {
+    let pids = find_tld_pids();
+    for pid in pids {
+        let _ = Command::new("kill").arg(pid.to_string()).status();
+    }
+    Ok(())
+}

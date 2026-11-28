@@ -2,7 +2,7 @@ use crate::core::mods::{
     apply_mod_list, delete_local_modpack, install_modpack, save_local_modpack, LocalModpack,
 };
 use crate::core::workshop::{fetch_image_cached, WorkshopMod};
-use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg};
+use crate::ui::{make_framed_preview, spawn_bg, spawn_bg_progress, AppState, BgMsg, SmoothProgress};
 use adw::prelude::*;
 use gtk::gdk;
 use std::cell::RefCell;
@@ -41,8 +41,8 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
     let new_pack_btn = gtk::Button::builder()
         .icon_name("list-add-symbolic")
-        .label("Create Modpack")
-        .css_classes(["suggested-action"])
+        .label("New")
+        .tooltip_text("Create a new modpack")
         .build();
 
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -155,8 +155,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     header_row.append(&title_label);
     header_row.append(&install_btn);
 
-    let progress_bar = gtk::ProgressBar::builder().show_text(false).build();
-    progress_bar.set_visible(false);
+    let progress = SmoothProgress::new();
 
     let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     let (preview_frame, preview_picture) = make_framed_preview(240, 150);
@@ -173,9 +172,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     hero_box.append(&preview_frame);
     hero_box.append(&meta_group);
 
-    let desc_group = adw::PreferencesGroup::builder()
-        .title("Description")
-        .build();
+    let desc_group = adw::PreferencesGroup::new();
     let desc_label = gtk::Label::builder()
         .xalign(0.0)
         .wrap(true)
@@ -193,7 +190,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     desc_group.add(&desc_card);
 
     detail_content.append(&header_row);
-    detail_content.append(&progress_bar);
+    detail_content.append(progress.widget());
     detail_content.append(&hero_box);
     detail_content.append(&desc_group);
 
@@ -334,12 +331,12 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         });
     }
 
-    // Install Modpack with progress bar
+    // Install Modpack with smooth progress bar
     {
         let state = Rc::clone(state);
         let selected_pack = Rc::clone(&selected_pack);
         let btn_ref = install_btn.clone();
-        let prog_ref = progress_bar.clone();
+        let prog_ref = progress.clone();
         install_btn.connect_clicked(move |_| {
             let Some(p) = selected_pack.borrow().clone() else {
                 return;
@@ -358,8 +355,7 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             };
 
             btn_ref.set_sensitive(false);
-            prog_ref.set_visible(true);
-            prog_ref.set_fraction(0.0);
+            prog_ref.start();
             state
                 .borrow_mut()
                 .log(format!("Installing modpack '{}'...", p.name));
@@ -378,13 +374,11 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     (res, cfg)
                 },
                 move |frac, _| {
-                    if let Some(f) = frac {
-                        prog_step.set_fraction(f);
-                    }
+                    prog_step.set_target(frac);
                 },
                 move |(res, new_cfg)| {
                     btn_done.set_sensitive(true);
-                    prog_done.set_visible(false);
+                    prog_done.finish();
                     {
                         let mut st = state_done.borrow_mut();
                         match res {
@@ -488,8 +482,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     action_bar.append(&spacer);
     action_bar.append(&delete_btn);
 
-    let progress_bar = gtk::ProgressBar::builder().show_text(false).build();
-    progress_bar.set_visible(false);
+    let progress = SmoothProgress::new();
 
     let name_group = adw::PreferencesGroup::builder()
         .title("Modpack Details")
@@ -508,7 +501,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     mods_group.add(&mods_list);
 
     editor_box.append(&action_bar);
-    editor_box.append(&progress_bar);
+    editor_box.append(progress.widget());
     editor_box.append(&name_group);
     editor_box.append(&mods_group);
 
@@ -713,7 +706,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let state = Rc::clone(state);
         let checked_mods = Rc::clone(&checked_mods);
         let apply_btn_ref = apply_btn.clone();
-        let prog_ref = progress_bar.clone();
+        let prog_ref = progress.clone();
         apply_btn.connect_clicked(move |_| {
             let mods_vec: Vec<String> = checked_mods.borrow().iter().cloned().collect();
             let (pp, client, mut cfg, catalog) = {
@@ -730,8 +723,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             };
 
             apply_btn_ref.set_sensitive(false);
-            prog_ref.set_visible(true);
-            prog_ref.set_fraction(0.0);
+            prog_ref.start();
 
             let state_done = Rc::clone(&state);
             let btn_done = apply_btn_ref.clone();
@@ -746,13 +738,11 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     (res, cfg)
                 },
                 move |frac, _| {
-                    if let Some(f) = frac {
-                        prog_step.set_fraction(f);
-                    }
+                    prog_step.set_target(frac);
                 },
                 move |(res, new_cfg)| {
                     btn_done.set_sensitive(true);
-                    prog_done.set_visible(false);
+                    prog_done.finish();
                     {
                         let mut st = state_done.borrow_mut();
                         match res {
