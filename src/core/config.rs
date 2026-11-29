@@ -75,8 +75,11 @@ impl AppConfig {
                 .with_context(|| format!("Failed to create config dir {}", parent.display()))?;
         }
         let json = serde_json::to_string_pretty(self)?;
-        fs::write(path, json)
-            .with_context(|| format!("Failed to write config at {}", path.display()))?;
+        let tmp_path = path.with_extension("json.tmp");
+        fs::write(&tmp_path, json)
+            .with_context(|| format!("Failed to write temp config at {}", tmp_path.display()))?;
+        fs::rename(&tmp_path, path)
+            .with_context(|| format!("Failed to commit config at {}", path.display()))?;
         Ok(())
     }
 
