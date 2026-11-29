@@ -310,12 +310,17 @@ pub fn build_ui(app: &adw::Application) {
         });
     }
 
-    // Wire refresh button with non-blocking background discovery
+    // Wire refresh button with immediate local refresh + non-blocking background discovery
     {
         let state = Rc::clone(&state);
         let refresh_btn_c = refresh_btn.clone();
         refresh_btn.connect_clicked(move |_| {
-            state.borrow_mut().log("Refreshing environment and catalog...");
+            {
+                let mut st = state.borrow_mut();
+                st.log("Refreshing environment, loader status, and catalog...");
+                st.redetect();
+            }
+            AppState::notify_ui(&state);
             fetch_catalog_async(&state, Some(refresh_btn_c.clone()), true);
         });
     }
@@ -450,6 +455,9 @@ pub fn fetch_catalog_async(
                     }
                 }
                 st.refresh_local_state();
+                if also_redetect {
+                    st.show_toast("Refreshed catalog and loader status");
+                }
             }
             AppState::notify_ui(&state_clone);
         },

@@ -46,6 +46,10 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
     let progress = SmoothProgress::new();
 
+    let search_entry = gtk::SearchEntry::builder()
+        .placeholder_text("Search installed mods...")
+        .build();
+
     let list_box = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
@@ -66,6 +70,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         .build();
 
     root.append(&bar);
+    root.append(&search_entry);
     root.append(progress.widget());
     root.append(&empty_status);
     root.append(&scroll);
@@ -79,6 +84,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let update_all_btn = update_all_btn.clone();
         let add_local_btn = add_local_btn.clone();
         let open_folder_btn = open_folder_btn.clone();
+        let search_entry_ref = search_entry.clone();
 
         let hook: Rc<dyn Fn()> = Rc::new(move || {
             while let Some(child) = list_box.first_child() {
@@ -100,7 +106,33 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             update_all_btn.set_sensitive(updates_count > 0);
             update_all_btn.set_label(&format!("Update All ({updates_count})"));
 
+            let query = search_entry_ref.text().trim().to_lowercase();
+            let filtered: Vec<_> = if query.is_empty() {
+                mods.clone()
+            } else {
+                mods.iter()
+                    .filter(|m| {
+                        m.display_name.to_lowercase().contains(&query)
+                            || m.file_name.to_lowercase().contains(&query)
+                    })
+                    .cloned()
+                    .collect()
+            };
+
             if mods.is_empty() {
+                empty_status.set_icon_name(Some("folder-symbolic"));
+                empty_status.set_title("No Mods Installed");
+                empty_status.set_description(Some(
+                    "Install mods from the Workshop tab or add a local .dll / .zip file.",
+                ));
+                empty_status.set_visible(true);
+                scroll.set_visible(false);
+                return;
+            }
+            if filtered.is_empty() {
+                empty_status.set_icon_name(Some("system-search-symbolic"));
+                empty_status.set_title("No Matching Mods");
+                empty_status.set_description(Some("Try a different name or filename."));
                 empty_status.set_visible(true);
                 scroll.set_visible(false);
                 return;
@@ -108,7 +140,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             empty_status.set_visible(false);
             scroll.set_visible(true);
 
-            for m in mods {
+            for m in filtered {
                 let ver_text = match (&m.installed_version, &m.latest_version) {
                     (Some(i), Some(l)) if m.update_available => format!("v{i} -> v{l}"),
                     (Some(i), _) => format!("v{i}"),
@@ -211,6 +243,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 row.add_suffix(&del_btn);
                 list_box.append(&row);
             }
+        });
+
+        let hook_search = Rc::clone(&hook);
+        search_entry.connect_search_changed(move |_| {
+            hook_search();
         });
 
         state.borrow_mut().add_refresh_hook(hook);
