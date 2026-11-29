@@ -127,7 +127,8 @@ impl AppState {
         if let Some(prev) = self.active_toast.take() {
             prev.dismiss();
         }
-        let toast = adw::Toast::new(msg);
+        let escaped = glib::markup_escape_text(msg);
+        let toast = adw::Toast::new(&escaped);
         toast.set_timeout(2);
         self.toast_overlay.add_toast(toast.clone());
         self.active_toast = Some(toast);

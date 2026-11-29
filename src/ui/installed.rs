@@ -447,11 +447,15 @@ fn open_mod_info_dialog(
 
     let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     hero_box.set_hexpand(true);
-    let (preview_frame, preview_pic) = make_framed_preview(260, 260);
+    let (preview_frame, preview_pic) = make_framed_preview(240, 200);
 
-    let info_group = adw::PreferencesGroup::new();
-    info_group.set_hexpand(true);
-    info_group.set_halign(gtk::Align::Fill);
+    let info_list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .hexpand(true)
+        .halign(gtk::Align::Fill)
+        .valign(gtk::Align::Start)
+        .build();
     let file_row = adw::ActionRow::builder()
         .title("File")
         .subtitle(glib::markup_escape_text(&entry.file_name))
@@ -472,9 +476,9 @@ fn open_mod_info_dialog(
         .title("State")
         .subtitle(if entry.enabled { "Enabled" } else { "Disabled" })
         .build();
-    info_group.add(&file_row);
-    info_group.add(&ver_row);
-    info_group.add(&state_row);
+    info_list.append(&file_row);
+    info_list.append(&ver_row);
+    info_list.append(&state_row);
 
     if let Some(ref wm) = catalog_match {
         let author_row = adw::ActionRow::builder()
@@ -491,12 +495,12 @@ fn open_mod_info_dialog(
             .subtitle(glib::markup_escape_text(wm.normalized_category()))
             .subtitle_lines(1)
             .build();
-        info_group.add(&author_row);
-        info_group.add(&cat_row);
+        info_list.append(&author_row);
+        info_list.append(&cat_row);
     }
 
     hero_box.append(&preview_frame);
-    hero_box.append(&info_group);
+    hero_box.append(&info_list);
     box_body.append(&hero_box);
 
     if let Some(ref wm) = catalog_match {
@@ -533,7 +537,7 @@ fn open_mod_info_dialog(
                 move || fetch_image_cached(&client, &url, cache_dir.as_deref()),
                 move |res| {
                     if let Ok(bytes) = res {
-                        set_preview_bytes(&frame_c, &pic_c, &bytes, 260, 260);
+                        set_preview_bytes(&frame_c, &pic_c, &bytes, 240, 200);
                     }
                 },
             );
