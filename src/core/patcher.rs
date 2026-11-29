@@ -106,6 +106,9 @@ pub fn check_loader_status(game_path: &Path, prefix_user_path: Option<&Path>) ->
     }
 }
 
+const MAX_DOWNLOAD_BYTES: usize = 256 * 1024 * 1024;
+const MAX_ZIP_UNCOMPRESSED_BYTES: usize = 512 * 1024 * 1024;
+
 pub fn safe_extract_zip(bytes: &[u8], dest: &Path) -> Result<Vec<PathBuf>> {
     fs::create_dir_all(dest)
         .with_context(|| format!("Failed to create extraction dir {}", dest.display()))?;
@@ -113,6 +116,7 @@ pub fn safe_extract_zip(bytes: &[u8], dest: &Path) -> Result<Vec<PathBuf>> {
     let reader = Cursor::new(bytes);
     let mut archive = zip::ZipArchive::new(reader).context("Invalid ZIP archive")?;
     let mut extracted = Vec::new();
+    let mut total_uncompressed: usize = 0;
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
@@ -134,7 +138,20 @@ pub fn safe_extract_zip(bytes: &[u8], dest: &Path) -> Result<Vec<PathBuf>> {
                 fs::create_dir_all(parent)?;
             }
             let mut buf = Vec::new();
-            file.read_to_end(&mut buf)?;
+            let mut chunk = [0u8; 32 * 1024];
+            loop {
+                let n = file.read(&mut chunk)?;
+                if n == 0 {
+                    break;
+                }
+                total_uncompressed = total_uncompressed
+                    .checked_add(n)
+                    .context("ZIP archive exceeds size limit")?;
+                if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES {
+                    bail!("ZIP archive exceeds maximum uncompressed size limit");
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
             fs::write(&out_path, &buf)?;
             extracted.push(out_path);
         }
@@ -261,6 +278,9 @@ fn download_bytes_single<F>(
 where
     F: FnMut(Option<f64>),
 {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        bail!("Unsupported URL scheme: {url}");
+    }
     let mut resp = client
         .get(url)
         .send()
@@ -269,7 +289,15 @@ where
         .with_context(|| format!("HTTP error from {url}"))?;
 
     let total = resp.content_length();
-    let mut buf = Vec::with_capacity(total.unwrap_or(0) as usize);
+    if let Some(t) = total {
+        if t as usize > MAX_DOWNLOAD_BYTES {
+            bail!("Remote file exceeds maximum download size ({t} bytes)");
+        }
+    }
+    let cap = total
+        .map(|t| (t as usize).min(1024 * 1024))
+        .unwrap_or(0);
+    let mut buf = Vec::with_capacity(cap);
     let mut chunk = [0u8; 32 * 1024];
     let mut downloaded = 0u64;
 
@@ -277,6 +305,9 @@ where
         let n = resp.read(&mut chunk)?;
         if n == 0 {
             break;
+        }
+        if buf.len() + n > MAX_DOWNLOAD_BYTES {
+            bail!("Download exceeded maximum allowed size");
         }
         buf.extend_from_slice(&chunk[..n]);
         downloaded += n as u64;
