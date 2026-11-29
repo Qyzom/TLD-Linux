@@ -229,7 +229,11 @@ fn install_workshop_mod_recursive(
     visited: &mut HashSet<String>,
     on_progress: &mut dyn FnMut(Option<f64>),
 ) -> Result<Vec<String>> {
-    let key = mod_item.file_name.to_lowercase();
+    let key = if mod_item.file_name.trim().is_empty() {
+        mod_item.name.to_lowercase()
+    } else {
+        mod_item.file_name.to_lowercase()
+    };
     if !visited.insert(key) {
         return Ok(Vec::new());
     }
@@ -348,6 +352,10 @@ pub fn install_local_mod(
         }
         Ok(file_name)
     } else if lower.ends_with(".dll") {
+        let disabled_path = dir.join(format!("{file_name}.disabled"));
+        if disabled_path.exists() {
+            let _ = fs::remove_file(disabled_path);
+        }
         let dest = dir.join(&file_name);
         fs::copy(source_path, &dest)?;
         config.installed_mods.insert(
@@ -430,7 +438,14 @@ pub fn save_local_modpack(
 }
 
 pub fn delete_local_modpack(prefix_user_path: &Path, file_name: &str) -> Result<()> {
-    let path = modpacks_dir(prefix_user_path).join(file_name);
+    if file_name.contains('/') || file_name.contains('\\') || file_name == ".." || file_name == "." {
+        bail!("Invalid modpack filename: {file_name}");
+    }
+    let clean = Path::new(file_name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("Invalid modpack filename")?;
+    let path = modpacks_dir(prefix_user_path).join(clean);
     if path.exists() {
         fs::remove_file(&path)?;
     }
@@ -626,7 +641,8 @@ fn sanitized_file_name(file_name: &str, link: &str) -> Result<String> {
     let candidate = if !file_name.trim().is_empty() {
         file_name.trim()
     } else {
-        link.rsplit('/').next().unwrap_or("mod.dll")
+        let last = link.rsplit('/').next().unwrap_or("mod.dll");
+        last.split('?').next().unwrap_or("mod.dll")
     };
     let base = Path::new(candidate)
         .file_name()
