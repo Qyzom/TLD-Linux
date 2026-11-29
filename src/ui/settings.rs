@@ -23,13 +23,13 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
     let clamp = adw::Clamp::builder()
         .maximum_size(980)
-        .margin_top(20)
-        .margin_bottom(20)
-        .margin_start(20)
-        .margin_end(20)
+        .margin_top(14)
+        .margin_bottom(14)
+        .margin_start(18)
+        .margin_end(18)
         .build();
 
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 20);
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 14);
 
     // 1. TLDLoader & Launch
     let loader_group = adw::PreferencesGroup::builder()

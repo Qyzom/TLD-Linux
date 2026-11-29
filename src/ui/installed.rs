@@ -25,15 +25,18 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let add_local_btn = gtk::Button::builder()
         .icon_name("list-add-symbolic")
         .label("Add Local Mod")
+        .tooltip_text("Import a local .dll or .zip mod into the Mods folder")
         .build();
     let update_all_btn = gtk::Button::builder()
         .icon_name("view-refresh-symbolic")
         .label("Update All")
+        .tooltip_text("Update all installed Workshop mods that have newer versions")
         .css_classes(["suggested-action"])
         .build();
     let open_folder_btn = gtk::Button::builder()
         .icon_name("document-open-symbolic")
         .label("Open Mods Folder")
+        .tooltip_text("Open the Proton Mods directory in your file manager")
         .build();
 
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
