@@ -6,4 +6,5 @@ Exec=tld-linux
 Icon=io.github.qyzom.TldLinux
 Terminal=false
 Categories=Game;Utility;
+StartupWMClass=io.github.qyzom.TldLinux
 StartupNotify=true

@@ -10,12 +10,14 @@ mkdir -p "$PKG_DIR/DEBIAN"
 mkdir -p "$PKG_DIR/usr/bin"
 mkdir -p "$PKG_DIR/usr/share/applications"
 mkdir -p "$PKG_DIR/usr/share/icons/hicolor/scalable/apps"
+mkdir -p "$PKG_DIR/usr/share/icons/hicolor/256x256/apps"
 
 cp target/release/tld-linux "$PKG_DIR/usr/bin/tld-linux"
 chmod 755 "$PKG_DIR/usr/bin/tld-linux"
 
 cp packaging/linux/tld-linux.desktop "$PKG_DIR/usr/share/applications/io.github.qyzom.TldLinux.desktop"
 cp assets/icons/tld-linux.svg "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/io.github.qyzom.TldLinux.svg"
+cp assets/logo.png "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/io.github.qyzom.TldLinux.png"
 
 cat << EOF > "$PKG_DIR/DEBIAN/control"
 Package: tld-linux

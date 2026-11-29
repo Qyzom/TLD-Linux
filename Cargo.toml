@@ -34,6 +34,7 @@ assets = [
     { source = "target/release/tld-linux", dest = "/usr/bin/tld-linux", mode = "755" },
     { source = "packaging/linux/tld-linux.desktop", dest = "/usr/share/applications/io.github.qyzom.TldLinux.desktop", mode = "644" },
     { source = "assets/icons/tld-linux.svg", dest = "/usr/share/icons/hicolor/scalable/apps/io.github.qyzom.TldLinux.svg", mode = "644" },
+    { source = "assets/logo.png", dest = "/usr/share/icons/hicolor/256x256/apps/io.github.qyzom.TldLinux.png", mode = "644" },
 ]
 
 [profile.release]
