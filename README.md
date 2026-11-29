@@ -8,7 +8,7 @@
 *Pure Rust • GTK4 + Libadwaita • Native & Flatpak Steam • Proton Ready • x86_64 & ARM64*
 
 [![Version](https://img.shields.io/badge/Version-v1.0.0-0ea5e9.svg)](https://github.com/Qyzom/TLD-Linux/releases)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2021_Edition-orange.svg)](https://www.rust-lang.org/)
 [![UI](https://img.shields.io/badge/UI-GTK4_%2B_Libadwaita-blueviolet.svg)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
 [![Platform](https://img.shields.io/badge/Platform-x86__64%20%7C%20ARM64-brightgreen.svg)]()
@@ -101,4 +101,4 @@ cargo build --release
 
 ### License
 
-Licensed under **GPL-3.0-only** — see [LICENSE](LICENSE).
+Licensed under **MIT** — see [LICENSE](LICENSE).
