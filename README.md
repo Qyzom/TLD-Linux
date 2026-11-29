@@ -7,7 +7,7 @@
 **Native Linux mod loader & workshop manager for *The Long Drive*.**  
 *Pure Rust • GTK4 + Libadwaita • Native & Flatpak Steam • Proton Ready • x86_64 & ARM64*
 
-[![Version](https://img.shields.io/badge/Version-v0.1.0-0ea5e9.svg)](https://github.com/Qyzom/TLD-Linux/releases)
+[![Version](https://img.shields.io/badge/Version-v1.0.0-0ea5e9.svg)](https://github.com/Qyzom/TLD-Linux/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2021_Edition-orange.svg)](https://www.rust-lang.org/)
 [![UI](https://img.shields.io/badge/UI-GTK4_%2B_Libadwaita-blueviolet.svg)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
@@ -66,16 +66,16 @@ Prebuilt packages for **`x86_64`** and **`aarch64`** are available on the [Relea
 
 - **AppImage (Portable):**
   ```bash
-  chmod +x TLD-Linux-0.1.0-x86_64.AppImage
-  ./TLD-Linux-0.1.0-x86_64.AppImage
+  chmod +x TLD-Linux-1.0.0-x86_64.AppImage
+  ./TLD-Linux-1.0.0-x86_64.AppImage
   ```
 - **Debian / Ubuntu:**
   ```bash
-  sudo apt install ./tld-linux_0.1.0_amd64.deb
+  sudo apt install ./tld-linux_1.0.0_amd64.deb
   ```
 - **Fedora / RHEL:**
   ```bash
-  sudo dnf install ./TLD-Linux-0.1.0-1.x86_64.rpm
+  sudo dnf install ./TLD-Linux-1.0.0-1.x86_64.rpm
   ```
 - **Arch Linux / CachyOS:**
   Use [PKGBUILD](packaging/arch/PKGBUILD) (`makepkg -si`).
