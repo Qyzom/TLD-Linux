@@ -9,6 +9,7 @@ pub const WINDOW_WIDTH: i32 = 1160;
 pub const WINDOW_HEIGHT: i32 = 640;
 
 const APP_ICON_SVG: &[u8] = include_bytes!("../../assets/icons/tld-linux.svg");
+const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/logo.png");
 
 struct NavItem {
     id: &'static str,
@@ -39,22 +40,71 @@ const NAV_ITEMS: &[NavItem] = &[
     },
 ];
 
+fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> bool {
+    let needs_write = std::fs::read(path)
+        .map(|existing| existing != bytes)
+        .unwrap_or(true);
+    if needs_write {
+        std::fs::write(path, bytes).is_ok()
+    } else {
+        false
+    }
+}
+
 fn ensure_icon_registered() {
+    gtk::Window::set_default_icon_name("io.github.qyzom.TldLinux");
+
     if let Some(data_dir) = directories::BaseDirs::new().map(|b| b.data_local_dir().to_path_buf())
     {
-        let icon_dir = data_dir.join("icons/hicolor/scalable/apps");
-        let icon_path = icon_dir.join("io.github.qyzom.TldLinux.svg");
-        if std::fs::create_dir_all(&icon_dir).is_ok() {
-            let needs_write = std::fs::read(&icon_path)
-                .map(|existing| existing != APP_ICON_SVG)
-                .unwrap_or(true);
-            if needs_write {
-                let _ = std::fs::write(&icon_path, APP_ICON_SVG);
-            }
+        let svg_dir = data_dir.join("icons/hicolor/scalable/apps");
+        let png_dir = data_dir.join("icons/hicolor/256x256/apps");
+        let mut updated_icons = false;
+        if std::fs::create_dir_all(&svg_dir).is_ok() {
+            updated_icons |= write_if_changed(
+                &svg_dir.join("io.github.qyzom.TldLinux.svg"),
+                APP_ICON_SVG,
+            );
+        }
+        if std::fs::create_dir_all(&png_dir).is_ok() {
+            updated_icons |= write_if_changed(
+                &png_dir.join("io.github.qyzom.TldLinux.png"),
+                APP_ICON_PNG,
+            );
+        }
+        if updated_icons {
+            let _ = std::process::Command::new("gtk-update-icon-cache")
+                .arg("-f")
+                .arg("-t")
+                .arg(data_dir.join("icons/hicolor"))
+                .status();
         }
         if let Some(display) = gtk::gdk::Display::default() {
             let theme = gtk::IconTheme::for_display(&display);
             theme.add_search_path(data_dir.join("icons"));
+        }
+
+        // Register a user .desktop entry for AppImage / standalone runs so GNOME Wayland shows the dock icon
+        let system_desktop =
+            std::path::Path::new("/usr/share/applications/io.github.qyzom.TldLinux.desktop");
+        if !system_desktop.exists() && std::env::var_os("TLD_SCREENSHOT_DIR").is_none() {
+            let exec_path = std::env::var_os("APPIMAGE")
+                .map(std::path::PathBuf::from)
+                .or_else(|| std::env::current_exe().ok());
+            if let Some(exe) = exec_path {
+                let apps_dir = data_dir.join("applications");
+                if std::fs::create_dir_all(&apps_dir).is_ok() {
+                    let desktop_path = apps_dir.join("io.github.qyzom.TldLinux.desktop");
+                    let desktop_body = format!(
+                        "[Desktop Entry]\nType=Application\nName=TLD-Linux\nComment=Native Linux mod loader and workshop manager for The Long Drive\nExec=\"{}\"\nIcon=io.github.qyzom.TldLinux\nTerminal=false\nCategories=Game;Utility;\nStartupWMClass=io.github.qyzom.TldLinux\nStartupNotify=true\n",
+                        exe.display()
+                    );
+                    if write_if_changed(&desktop_path, desktop_body.as_bytes()) {
+                        let _ = std::process::Command::new("update-desktop-database")
+                            .arg(&apps_dir)
+                            .status();
+                    }
+                }
+            }
         }
     }
 }
