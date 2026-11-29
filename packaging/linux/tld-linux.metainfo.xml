@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.qyzom.TldLinux</id>
+  <metadata_license>GPL-3.0-only</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>TLD-Linux</name>
+  <summary>Native Linux mod loader and workshop manager for The Long Drive</summary>
+  <description>
+    <p>
+      TLD-Linux is a native GTK4 and Libadwaita mod loader, Steam Workshop browser, and modpack manager for The Long Drive running under Steam Proton on Linux.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.qyzom.TldLinux.desktop</launchable>
+  <provides>
+    <binary>tld-linux</binary>
+  </provides>
+  <categories>
+    <category>Game</category>
+    <category>Utility</category>
+  </categories>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <description>
+        <p>TLD-Linux v@VERSION@ release.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1" />
+</component>
