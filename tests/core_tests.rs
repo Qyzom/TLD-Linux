@@ -300,3 +300,35 @@ fn test_beta_branch_detection_and_local_modpacks() {
     );
     assert_eq!(rewrite_to_pages_mirror("https://example.com/a.dll"), None);
 }
+
+#[test]
+fn test_security_guards_and_atomic_config() {
+    let tmp = TempDir::new().unwrap();
+    let prefix = tmp.path().join("TheLongDrive");
+    let victim = tmp.path().join("victim.txt");
+    fs::write(&victim, b"keep").unwrap();
+
+    // Path traversal in delete_local_modpack must be rejected
+    assert!(delete_local_modpack(&prefix, "../victim.txt").is_err());
+    assert!(delete_local_modpack(&prefix, "../../victim.txt").is_err());
+    assert!(victim.exists());
+
+    // Local mod install cleans up existing .disabled duplicate
+    let mods_dir = prefix.join("Mods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    fs::write(mods_dir.join("Clean.dll.disabled"), b"old").unwrap();
+    let src = tmp.path().join("Clean.dll");
+    fs::write(&src, b"new").unwrap();
+    let mut cfg = AppConfig::default();
+    install_local_mod(&src, &prefix, &mut cfg).unwrap();
+    assert!(mods_dir.join("Clean.dll").exists());
+    assert!(!mods_dir.join("Clean.dll.disabled").exists());
+
+    // Atomic config save leaves no .tmp file behind
+    let cfg_path = tmp.path().join("config.json");
+    cfg.save_to(&cfg_path).unwrap();
+    assert!(cfg_path.exists());
+    assert!(!cfg_path.with_extension("json.tmp").exists());
+    let loaded = AppConfig::load_from(&cfg_path).unwrap();
+    assert!(loaded.installed_mods.contains_key("Clean.dll"));
+}
