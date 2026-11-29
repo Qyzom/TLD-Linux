@@ -111,9 +111,13 @@ pub fn scan_installed_mods(
 
         let installed_version = record.map(|r| r.version.clone());
         let latest_version = catalog_match.map(|m| m.version.clone());
-        let update_available = match (&installed_version, &latest_version) {
-            (Some(inst), Some(lat)) => !inst.is_empty() && !lat.is_empty() && inst != lat,
-            _ => false,
+        let update_available = if config.check_mod_updates {
+            match (&installed_version, &latest_version) {
+                (Some(inst), Some(lat)) => !inst.is_empty() && !lat.is_empty() && inst != lat,
+                _ => false,
+            }
+        } else {
+            false
         };
 
         result.push(InstalledModEntry {
@@ -274,6 +278,10 @@ fn install_workshop_mod_recursive(
         for path in extracted {
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.to_ascii_lowercase().ends_with(".dll") {
+                    let disabled_path = dir.join(format!("{name}.disabled"));
+                    if disabled_path.exists() {
+                        let _ = fs::remove_file(disabled_path);
+                    }
                     config.installed_mods.insert(
                         name.to_string(),
                         InstalledModRecord {
@@ -333,6 +341,10 @@ pub fn install_local_mod(
         for path in extracted {
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.to_ascii_lowercase().ends_with(".dll") {
+                    let disabled_path = dir.join(format!("{name}.disabled"));
+                    if disabled_path.exists() {
+                        let _ = fs::remove_file(disabled_path);
+                    }
                     config.installed_mods.insert(
                         name.to_string(),
                         InstalledModRecord {
@@ -438,13 +450,22 @@ pub fn save_local_modpack(
 }
 
 pub fn delete_local_modpack(prefix_user_path: &Path, file_name: &str) -> Result<()> {
-    if file_name.contains('/') || file_name.contains('\\') || file_name == ".." || file_name == "." {
+    let trimmed = file_name.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed == ".."
+        || trimmed == "."
+    {
         bail!("Invalid modpack filename: {file_name}");
     }
-    let clean = Path::new(file_name)
+    let clean = Path::new(trimmed)
         .file_name()
         .and_then(|n| n.to_str())
         .context("Invalid modpack filename")?;
+    if clean != trimmed {
+        bail!("Invalid modpack filename: {file_name}");
+    }
     let path = modpacks_dir(prefix_user_path).join(clean);
     if path.exists() {
         fs::remove_file(&path)?;
@@ -485,6 +506,10 @@ where
         for path in &extracted {
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.to_ascii_lowercase().ends_with(".dll") {
+                    let disabled_path = m_dir.join(format!("{name}.disabled"));
+                    if disabled_path.exists() {
+                        let _ = fs::remove_file(disabled_path);
+                    }
                     let dest = m_dir.join(name);
                     fs::copy(path, &dest)?;
                     config.installed_mods.insert(

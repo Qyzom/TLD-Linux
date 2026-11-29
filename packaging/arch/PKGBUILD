@@ -1,5 +1,5 @@
 pkgname=tld-linux
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc="Native Linux GTK4/Libadwaita mod loader and workshop manager for The Long Drive"
 arch=('x86_64' 'aarch64')
@@ -20,5 +20,6 @@ package() {
     install -Dm755 "target/release/tld-linux" "$pkgdir/usr/bin/tld-linux"
     install -Dm644 "packaging/linux/tld-linux.desktop" "$pkgdir/usr/share/applications/io.github.qyzom.TldLinux.desktop"
     install -Dm644 "assets/icons/tld-linux.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.qyzom.TldLinux.svg"
+    install -Dm644 "assets/logo.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/io.github.qyzom.TldLinux.png"
     install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

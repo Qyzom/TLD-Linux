@@ -256,7 +256,8 @@ fn build_workshop_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             });
 
             let st = state.borrow();
-            install_btn.set_sensitive(st.discovery.prefix_user_path.is_some());
+            let any_installing = installing_pack.borrow().is_some();
+            install_btn.set_sensitive(st.discovery.prefix_user_path.is_some() && !any_installing);
 
             if p.picture_link.trim().is_empty() {
                 preview_frame.set_visible(false);
@@ -521,6 +522,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
     let selected_local: Rc<RefCell<Option<LocalModpack>>> = Rc::new(RefCell::new(None));
     let checked_mods: Rc<RefCell<BTreeSet<String>>> = Rc::new(RefCell::new(BTreeSet::new()));
+    let is_applying = Rc::new(std::cell::Cell::new(false));
 
     let update_editor = {
         let state = Rc::clone(state);
@@ -530,11 +532,21 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let editor_box = editor_box.clone();
         let name_entry = name_entry.clone();
         let mods_list = mods_list.clone();
+        let apply_btn = apply_btn.clone();
+        let save_btn = save_btn.clone();
+        let delete_btn = delete_btn.clone();
+        let is_applying = Rc::clone(&is_applying);
 
         Rc::new(move || {
             while let Some(child) = mods_list.first_child() {
                 mods_list.remove(&child);
             }
+
+            let applying = is_applying.get();
+            let has_prefix = state.borrow().discovery.prefix_user_path.is_some();
+            apply_btn.set_sensitive(has_prefix && !applying);
+            save_btn.set_sensitive(has_prefix && !applying);
+            delete_btn.set_sensitive(has_prefix && !applying);
 
             let sel = selected_local.borrow().clone();
             let Some(pack) = sel else {
@@ -604,8 +616,13 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             while let Some(child) = list_box.first_child() {
                 list_box.remove(&child);
             }
+            let prev_file = selected_local.borrow().as_ref().map(|p| p.file_name.clone());
             let packs = state_ref.borrow().local_modpacks.clone();
-            for p in &packs {
+            let mut reselect_idx: Option<i32> = None;
+            for (i, p) in packs.iter().enumerate() {
+                if prev_file.as_deref() == Some(&p.file_name) {
+                    reselect_idx = Some(i as i32);
+                }
                 let row = adw::ActionRow::builder()
                     .title(glib::markup_escape_text(&p.name))
                     .subtitle(format!("{} mods", p.mods.len()))
@@ -613,10 +630,14 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     .build();
                 list_box.append(&row);
             }
-            if selected_local.borrow().is_none() {
-                if let Some(first) = list_box.row_at_index(0) {
-                    list_box.select_row(Some(&first));
+            if let Some(idx) = reselect_idx {
+                if let Some(row) = list_box.row_at_index(idx) {
+                    list_box.select_row(Some(&row));
                 }
+            } else if let Some(first) = list_box.row_at_index(0) {
+                list_box.select_row(Some(&first));
+            } else {
+                *selected_local.borrow_mut() = None;
             }
             update_editor();
         });
@@ -647,14 +668,18 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let Some(old_pack) = selected_local.borrow().clone() else {
                 return;
             };
-            let new_name = name_entry.text().to_string();
+            let new_name = name_entry.text().trim().to_string();
+            if new_name.is_empty() {
+                state.borrow_mut().show_toast("Modpack name cannot be empty");
+                return;
+            }
             let mods_vec: Vec<String> = checked_mods.borrow().iter().cloned().collect();
             let pp = state.borrow().discovery.prefix_user_path.clone();
             let Some(pp) = pp else {
                 return;
             };
 
-            if !new_name.trim().is_empty() && new_name.trim() != old_pack.name {
+            if new_name != old_pack.name {
                 let _ = delete_local_modpack(&pp, &old_pack.file_name);
             }
             match save_local_modpack(&pp, &new_name, &mods_vec) {
@@ -698,15 +723,22 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let Some(pp) = pp else {
                 return;
             };
-            if delete_local_modpack(&pp, &pack.file_name).is_ok() {
-                *selected_local.borrow_mut() = None;
-                {
-                    let mut st = state.borrow_mut();
-                    st.refresh_local_state();
-                    st.log(format!("Deleted modpack '{}'", pack.name));
-                    st.show_toast("Modpack deleted");
+            match delete_local_modpack(&pp, &pack.file_name) {
+                Ok(()) => {
+                    *selected_local.borrow_mut() = None;
+                    {
+                        let mut st = state.borrow_mut();
+                        st.refresh_local_state();
+                        st.log(format!("Deleted modpack '{}'", pack.name));
+                        st.show_toast("Modpack deleted");
+                    }
+                    AppState::notify_ui(&state);
                 }
-                AppState::notify_ui(&state);
+                Err(e) => {
+                    let mut st = state.borrow_mut();
+                    st.log(format!("Failed to delete modpack '{}': {e:#}", pack.name));
+                    st.show_toast("Failed to delete modpack");
+                }
             }
         });
     }
@@ -717,6 +749,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let checked_mods = Rc::clone(&checked_mods);
         let apply_btn_ref = apply_btn.clone();
         let prog_ref = progress.clone();
+        let is_applying_click = Rc::clone(&is_applying);
         apply_btn.connect_clicked(move |_| {
             let mods_vec: Vec<String> = checked_mods.borrow().iter().cloned().collect();
             let (pp, client, mut cfg, catalog) = {
@@ -732,6 +765,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 return;
             };
 
+            is_applying_click.set(true);
             apply_btn_ref.set_sensitive(false);
             prog_ref.start();
 
@@ -739,6 +773,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let btn_done = apply_btn_ref.clone();
             let prog_step = prog_ref.clone();
             let prog_done = prog_ref.clone();
+            let is_applying_done = Rc::clone(&is_applying_click);
 
             spawn_bg_progress(
                 move |tx| {
@@ -751,6 +786,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     prog_step.set_target(frac);
                 },
                 move |(res, new_cfg)| {
+                    is_applying_done.set(false);
                     btn_done.set_sensitive(true);
                     prog_done.finish();
                     {
@@ -837,7 +873,11 @@ fn open_create_modpack_dialog(
     let dialog_c = dialog.clone();
     let local_toggle_c = local_toggle.clone();
     create_btn.connect_clicked(move |_| {
-        let name = name_entry.text().to_string();
+        let name = name_entry.text().trim().to_string();
+        if name.is_empty() {
+            state_c.borrow_mut().show_toast("Modpack name cannot be empty");
+            return;
+        }
         let pp = state_c.borrow().discovery.prefix_user_path.clone();
         let Some(pp) = pp else {
             state_c.borrow_mut().show_toast("Prefix path not configured");

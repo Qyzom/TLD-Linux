@@ -176,6 +176,8 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     outer.append(&beta_banner);
     outer.append(&scrolled);
 
+    let is_loader_busy = Rc::new(std::cell::Cell::new(false));
+
     // Refresh hook
     {
         let state_ref = Rc::clone(state);
@@ -190,6 +192,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let install_btn = install_btn.clone();
         let uninstall_btn = uninstall_btn.clone();
         let log_buffer = log_buffer.clone();
+        let is_loader_busy_hook = Rc::clone(&is_loader_busy);
 
         let hook: Rc<dyn Fn()> = Rc::new(move || {
             let st = state_ref.borrow();
@@ -240,8 +243,9 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 "Branch: {branch_label}  |  Mods: {total} total, {enabled} enabled, {updates} updates"
             )));
 
+            let busy = is_loader_busy_hook.get();
             let can_install =
-                st.discovery.game_path.is_some() && st.discovery.prefix_user_path.is_some();
+                st.discovery.game_path.is_some() && st.discovery.prefix_user_path.is_some() && !busy;
             install_btn.set_sensitive(can_install);
 
             match &st.loader_status {
@@ -258,7 +262,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     )));
                     loader_status_icon.set_icon_name(Some("emblem-ok-symbolic"));
                     install_btn.set_label("Reinstall");
-                    uninstall_btn.set_sensitive(true);
+                    uninstall_btn.set_sensitive(!busy);
                 }
                 LoaderStatus::NeedsRepair { missing } => {
                     loader_row.set_subtitle(&glib::markup_escape_text(&format!(
@@ -267,7 +271,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     )));
                     loader_status_icon.set_icon_name(Some("dialog-error-symbolic"));
                     install_btn.set_label("Repair");
-                    uninstall_btn.set_sensitive(true);
+                    uninstall_btn.set_sensitive(!busy);
                 }
                 LoaderStatus::GameVersionChanged {
                     installed_for,
@@ -278,7 +282,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     )));
                     loader_status_icon.set_icon_name(Some("dialog-warning-symbolic"));
                     install_btn.set_label("Update Loader");
-                    uninstall_btn.set_sensitive(true);
+                    uninstall_btn.set_sensitive(!busy);
                 }
             }
 
@@ -303,7 +307,9 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     {
         let state = Rc::clone(state);
         let install_btn_ref = install_btn.clone();
+        let uninstall_btn_ref = uninstall_btn.clone();
         let prog_ref = loader_progress.clone();
+        let is_busy_click = Rc::clone(&is_loader_busy);
         install_btn.connect_clicked(move |_| {
             let (game_path, prefix_path, client) = {
                 let st = state.borrow();
@@ -317,7 +323,9 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 state.borrow_mut().show_toast("Game or prefix path is missing");
                 return;
             };
+            is_busy_click.set(true);
             install_btn_ref.set_sensitive(false);
+            uninstall_btn_ref.set_sensitive(false);
             prog_ref.start();
             state.borrow_mut().log("Starting TLDLoader installation...");
 
@@ -325,6 +333,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let btn_done = install_btn_ref.clone();
             let prog_step = prog_ref.clone();
             let prog_done = prog_ref.clone();
+            let is_busy_done = Rc::clone(&is_busy_click);
 
             spawn_bg_progress(
                 move |tx| {
@@ -342,6 +351,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     prog_step.set_target(frac);
                 },
                 move |(res, steps)| {
+                    is_busy_done.set(false);
                     btn_done.set_sensitive(true);
                     prog_done.finish();
                     {
@@ -437,10 +447,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let state_done = Rc::clone(&state);
             let btn_done = auto_btn_ref.clone();
             crate::ui::spawn_bg(
-                move || {
-                    std::thread::sleep(std::time::Duration::from_millis(450));
-                    crate::core::steam::discover_environment(None, None, None)
-                },
+                move || crate::core::steam::discover_environment(None, None, None),
                 move |disc| {
                     btn_done.set_label("Auto-Detect All");
                     btn_done.set_sensitive(true);
@@ -477,9 +484,12 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     {
         let state = Rc::clone(state);
         updates_switch.connect_active_notify(move |sw| {
-            let mut st = state.borrow_mut();
-            st.config.check_mod_updates = sw.is_active();
-            let _ = st.config.save();
+            {
+                let mut st = state.borrow_mut();
+                st.config.check_mod_updates = sw.is_active();
+                st.refresh_local_state();
+            }
+            AppState::notify_ui(&state);
         });
     }
 

@@ -63,8 +63,13 @@ impl WorkshopMod {
 
 pub fn build_http_client() -> Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
-        .user_agent("TLD-Linux/1.0 (https://github.com/Qyzom/TLD-Linux)")
-        .timeout(std::time::Duration::from_secs(30))
+        .user_agent(concat!(
+            "TLD-Linux/",
+            env!("CARGO_PKG_VERSION"),
+            " (https://github.com/Qyzom/TLD-Linux)"
+        ))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(120))
         .build()
         .context("Failed to initialize HTTP client")
 }

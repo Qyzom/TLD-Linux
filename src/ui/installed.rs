@@ -78,6 +78,8 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     root.append(&empty_status);
     root.append(&scroll);
 
+    let is_updating = Rc::new(std::cell::Cell::new(false));
+
     // Refresh hook
     {
         let state_ref = Rc::clone(state);
@@ -88,6 +90,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let add_local_btn = add_local_btn.clone();
         let open_folder_btn = open_folder_btn.clone();
         let search_entry_ref = search_entry.clone();
+        let is_updating_hook = Rc::clone(&is_updating);
 
         let hook: Rc<dyn Fn()> = Rc::new(move || {
             while let Some(child) = list_box.first_child() {
@@ -102,11 +105,12 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 )
             };
 
-            add_local_btn.set_sensitive(has_prefix);
+            let updating = is_updating_hook.get();
+            add_local_btn.set_sensitive(has_prefix && !updating);
             open_folder_btn.set_sensitive(has_prefix);
 
             let updates_count = mods.iter().filter(|m| m.update_available).count();
-            update_all_btn.set_sensitive(updates_count > 0);
+            update_all_btn.set_sensitive(updates_count > 0 && !updating);
             update_all_btn.set_label(&format!("Update All ({updates_count})"));
 
             let query = search_entry_ref.text().trim().to_lowercase();
@@ -312,6 +316,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let state = Rc::clone(state);
         let btn_ref = update_all_btn.clone();
         let prog_ref = progress.clone();
+        let is_updating_click = Rc::clone(&is_updating);
         update_all_btn.connect_clicked(move |_| {
             let (to_update, pp, client, mut cfg, catalog) = {
                 let st = state.borrow();
@@ -344,6 +349,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 return;
             }
 
+            is_updating_click.set(true);
             btn_ref.set_sensitive(false);
             prog_ref.start();
 
@@ -351,6 +357,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             let btn_done = btn_ref.clone();
             let prog_step = prog_ref.clone();
             let prog_done = prog_ref.clone();
+            let is_updating_done = Rc::clone(&is_updating_click);
 
             spawn_bg_progress(
                 move |tx| {
@@ -373,6 +380,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     prog_step.set_target(frac);
                 },
                 move |(updated, errors, new_cfg)| {
+                    is_updating_done.set(false);
                     btn_done.set_sensitive(true);
                     prog_done.finish();
                     {

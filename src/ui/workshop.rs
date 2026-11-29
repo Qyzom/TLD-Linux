@@ -104,7 +104,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     // Compact preview + metadata card side by side
     let hero_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     hero_box.set_hexpand(true);
-    let (preview_frame, preview_picture) = make_framed_preview(240, 175);
+    let (preview_frame, preview_picture) = make_framed_preview(290, 216);
 
     let meta_group = adw::PreferencesGroup::new();
     meta_group.set_hexpand(true);
@@ -257,6 +257,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             // Check install state: installed -> gray disabled "Installed"
             let st = state.borrow();
             let has_prefix = st.discovery.prefix_user_path.is_some();
+            let any_installing = installing_mod.borrow().is_some();
             let installed = st.installed_mods.iter().find(|im| {
                 im.file_name.eq_ignore_ascii_case(&m.file_name)
                     || im.display_name.eq_ignore_ascii_case(&m.name)
@@ -265,10 +266,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
             match installed {
                 Some(im) => {
                     remove_btn.set_visible(true);
+                    remove_btn.set_sensitive(!any_installing);
                     if im.update_available {
                         install_btn.set_label("Update");
                         install_btn.add_css_class("suggested-action");
-                        install_btn.set_sensitive(has_prefix);
+                        install_btn.set_sensitive(has_prefix && !any_installing);
                     } else {
                         install_btn.set_label("Installed");
                         install_btn.remove_css_class("suggested-action");
@@ -279,7 +281,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     remove_btn.set_visible(false);
                     install_btn.set_label("Install");
                     install_btn.add_css_class("suggested-action");
-                    install_btn.set_sensitive(has_prefix);
+                    install_btn.set_sensitive(has_prefix && !any_installing);
                 }
             }
 
@@ -388,10 +390,10 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 if let Some(row) = list_box.row_at_index(idx) {
                     list_box.select_row(Some(&row));
                 }
-            } else if selected_mod.borrow().is_none() {
-                if let Some(first_row) = list_box.row_at_index(0) {
-                    list_box.select_row(Some(&first_row));
-                }
+            } else if let Some(first_row) = list_box.row_at_index(0) {
+                list_box.select_row(Some(&first_row));
+            } else {
+                *selected_mod.borrow_mut() = None;
             }
 
             let scroll_c = left_scroll.clone();

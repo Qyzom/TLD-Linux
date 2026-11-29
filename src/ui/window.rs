@@ -275,35 +275,63 @@ pub fn build_ui(app: &adw::Application) {
     }
 
     // Play / Launching / Close Game state machine
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum PlayBtnVisualState {
+        Idle(bool),
+        Launching,
+        Running,
+    }
+
     let launching_until: Rc<std::cell::Cell<Option<std::time::Instant>>> =
+        Rc::new(std::cell::Cell::new(None));
+    let last_play_visual: Rc<std::cell::Cell<Option<PlayBtnVisualState>>> =
         Rc::new(std::cell::Cell::new(None));
 
     {
         let state_poll = Rc::clone(&state);
         let play_btn_poll = play_btn.clone();
         let launching_poll = Rc::clone(&launching_until);
+        let last_visual_poll = Rc::clone(&last_play_visual);
 
         let update_play_btn = Rc::new(move || {
             let has_game = state_poll.borrow().discovery.game_path.is_some();
             let running = is_tld_running();
-            if running {
+            let next_state = if running {
                 launching_poll.set(None);
-                play_btn_poll.remove_css_class("suggested-action");
-                play_btn_poll.add_css_class("destructive-action");
-                play_btn_poll.set_sensitive(true);
-                let box_cl = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                box_cl.set_halign(gtk::Align::Center);
-                box_cl.append(&gtk::Image::from_icon_name("process-stop-symbolic"));
-                box_cl.append(&gtk::Label::new(Some("Close Game")));
-                play_btn_poll.set_child(Some(&box_cl));
+                PlayBtnVisualState::Running
+            } else if let Some(until) = launching_poll.get() {
+                if std::time::Instant::now() < until {
+                    PlayBtnVisualState::Launching
+                } else {
+                    launching_poll.set(None);
+                    PlayBtnVisualState::Idle(has_game)
+                }
+            } else {
+                PlayBtnVisualState::Idle(has_game)
+            };
+
+            if last_visual_poll.get() == Some(next_state) {
                 return;
             }
+            last_visual_poll.set(Some(next_state));
 
-            if let Some(until) = launching_poll.get() {
-                if std::time::Instant::now() < until {
+            match next_state {
+                PlayBtnVisualState::Running => {
+                    play_btn_poll.remove_css_class("suggested-action");
+                    play_btn_poll.add_css_class("destructive-action");
+                    play_btn_poll.set_sensitive(true);
+                    play_btn_poll.set_tooltip_text(Some("Stop The Long Drive"));
+                    let box_cl = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    box_cl.set_halign(gtk::Align::Center);
+                    box_cl.append(&gtk::Image::from_icon_name("process-stop-symbolic"));
+                    box_cl.append(&gtk::Label::new(Some("Close Game")));
+                    play_btn_poll.set_child(Some(&box_cl));
+                }
+                PlayBtnVisualState::Launching => {
                     play_btn_poll.remove_css_class("destructive-action");
                     play_btn_poll.add_css_class("suggested-action");
                     play_btn_poll.set_sensitive(false);
+                    play_btn_poll.set_tooltip_text(Some("Launching The Long Drive..."));
                     let sp = gtk::Spinner::new();
                     sp.start();
                     let box_ln = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -311,19 +339,19 @@ pub fn build_ui(app: &adw::Application) {
                     box_ln.append(&sp);
                     box_ln.append(&gtk::Label::new(Some("Launching...")));
                     play_btn_poll.set_child(Some(&box_ln));
-                    return;
                 }
-                launching_poll.set(None);
+                PlayBtnVisualState::Idle(can_play) => {
+                    play_btn_poll.remove_css_class("destructive-action");
+                    play_btn_poll.add_css_class("suggested-action");
+                    play_btn_poll.set_sensitive(can_play);
+                    play_btn_poll.set_tooltip_text(Some("Launch The Long Drive via Steam"));
+                    let box_pl = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    box_pl.set_halign(gtk::Align::Center);
+                    box_pl.append(&gtk::Image::from_icon_name("media-playback-start-symbolic"));
+                    box_pl.append(&gtk::Label::new(Some("Play")));
+                    play_btn_poll.set_child(Some(&box_pl));
+                }
             }
-
-            play_btn_poll.remove_css_class("destructive-action");
-            play_btn_poll.add_css_class("suggested-action");
-            play_btn_poll.set_sensitive(has_game);
-            let box_pl = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            box_pl.set_halign(gtk::Align::Center);
-            box_pl.append(&gtk::Image::from_icon_name("media-playback-start-symbolic"));
-            box_pl.append(&gtk::Label::new(Some("Play")));
-            play_btn_poll.set_child(Some(&box_pl));
         });
 
         let update_timer = Rc::clone(&update_play_btn);

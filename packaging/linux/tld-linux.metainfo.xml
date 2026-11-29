@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.github.qyzom.TldLinux</id>
-  <metadata_license>GPL-3.0-only</metadata_license>
-  <project_license>GPL-3.0-only</project_license>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
   <name>TLD-Linux</name>
   <summary>Native Linux mod loader and workshop manager for The Long Drive</summary>
   <description>

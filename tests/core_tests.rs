@@ -332,3 +332,43 @@ fn test_security_guards_and_atomic_config() {
     let loaded = AppConfig::load_from(&cfg_path).unwrap();
     assert!(loaded.installed_mods.contains_key("Clean.dll"));
 }
+
+#[test]
+fn test_check_mod_updates_flag_and_zip_disabled_cleanup() {
+    let tmp = TempDir::new().unwrap();
+    let prefix = tmp.path().join("TheLongDrive");
+    let mods_dir = prefix.join("Mods");
+    fs::create_dir_all(&mods_dir).unwrap();
+
+    // Prepare a stale .disabled file and install a .zip containing the same .dll
+    fs::write(mods_dir.join("Zipped.dll.disabled"), b"old").unwrap();
+    let zip_path = tmp.path().join("Zipped.zip");
+    {
+        let f = fs::File::create(&zip_path).unwrap();
+        let mut zw = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        zw.start_file("Zipped.dll", opts).unwrap();
+        zw.write_all(b"new").unwrap();
+        zw.finish().unwrap();
+    }
+
+    let mut cfg = AppConfig::default();
+    install_local_mod(&zip_path, &prefix, &mut cfg).unwrap();
+    assert!(mods_dir.join("Zipped.dll").exists());
+    assert!(!mods_dir.join("Zipped.dll.disabled").exists());
+
+    // Simulate outdated version in config vs catalog
+    cfg.installed_mods.get_mut("Zipped.dll").unwrap().version = "1.0".to_string();
+    let catalog = parse_modlist_json(
+        r#"{"Mods":[{"Name":"Zipped","Version":"2.0","FileName":"Zipped.dll"}]}"#,
+    )
+    .unwrap();
+
+    cfg.check_mod_updates = true;
+    let enabled_scan = scan_installed_mods(&prefix, &cfg, &catalog);
+    assert!(enabled_scan[0].update_available);
+
+    cfg.check_mod_updates = false;
+    let disabled_scan = scan_installed_mods(&prefix, &cfg, &catalog);
+    assert!(!disabled_scan[0].update_available);
+}

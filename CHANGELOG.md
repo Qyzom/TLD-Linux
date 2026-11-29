@@ -2,6 +2,20 @@
 
 All notable changes to **TLD-Linux** are documented in this file.
 
+## [1.0.1] - 2026-11-29
+
+### Fixed
+- **Update Check Preference:** Wired `config.check_mod_updates` into `scan_installed_mods` and made toggling `Check for Mod Updates` in Settings immediately refresh mod update badges and counts.
+- **ZIP `.disabled` Cleanup:** Removed stale `<mod>.dll.disabled` files when installing or updating mods from `.zip` archives (Workshop, local import, and `.zip` modpacks).
+- **Play Button State Stability:** Cached the `Play / Launching... / Close Game` visual state so the 1.2s process poll no longer recreates button child widgets unnecessarily.
+- **UI Busy Guards & Filtering:** Prevented background `notify_ui` refreshes from re-enabling action buttons during active installs/updates/loader operations; synced Workshop detail selection when filtering or switching categories; validated empty modpack names and surfaced delete errors in `My Modpacks`; removed the artificial 450ms delay in `Auto-Detect All`.
+- **HTTP Timeout & User-Agent:** Increased download request timeout to `120s` (with `15s` connect timeout) and synced the `User-Agent` header with `CARGO_PKG_VERSION`.
+- **Packaging Metadata:** Fixed `tld-linux.metainfo.xml` license tags to `MIT` / `CC0-1.0` and added `256x256` PNG icon installation to `packaging/arch/PKGBUILD`.
+
+### Documentation & Tests
+- **AGENTS.md:** Updated architecture documentation to reflect the full v1.0.x codebase, data flows, security guards, and UI rules.
+- **Tests:** Added `test_check_mod_updates_flag_and_zip_disabled_cleanup` in `tests/core_tests.rs`.
+
 ## [1.0.0] - 2026-11-29
 
 ### Added
