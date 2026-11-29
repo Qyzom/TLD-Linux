@@ -375,6 +375,24 @@ pub fn build_ui(app: &adw::Application) {
         });
     }
 
+    // Keyboard shortcut: Ctrl+R or F5 to refresh all data
+    {
+        let key_ctrl = gtk::EventControllerKey::new();
+        let refresh_btn_key = refresh_btn.clone();
+        key_ctrl.connect_key_pressed(move |_, key, _, mods| {
+            let is_ctrl_r = mods.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && matches!(key, gtk::gdk::Key::r | gtk::gdk::Key::R);
+            if is_ctrl_r || key == gtk::gdk::Key::F5 {
+                if refresh_btn_key.is_sensitive() {
+                    refresh_btn_key.emit_clicked();
+                }
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        window.add_controller(key_ctrl);
+    }
+
     // Initial UI sync + async catalog load
     AppState::notify_ui(&state);
     fetch_catalog_async(&state, Some(refresh_btn), false);
