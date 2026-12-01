@@ -2,6 +2,21 @@
 
 All notable changes to **TLD-Linux** are documented in this file.
 
+## [1.0.2] - 2026-12-01
+
+### Added
+- **Reload Mods (Settings → Mods):** New `Reload Mods` action that repairs broken mod files, prunes stale config records, and restarts *The Long Drive* (after confirmation) so TLDLoader rescans the `Mods` folder.
+
+### Fixed
+- **Archive-Backed Mods Not Loading:** Catalog entries whose `FileName` ends in `.dll` but whose `Link` points to a `.zip` (51 mods, including `M-ultiTool`) were saved as raw ZIP bytes in `Mods/*.dll`, so TLDLoader ignored them. Install/update/modpack flows now detect archives by file magic and extension, extract them into `Mods/`, and register every contained `.dll`.
+- **Broken Mod Visibility:** `scan_installed_mods` now flags `.dll` files that are actually archives (`broken_archive`), the `Installed` tab marks them, and the Workshop detail button switches to `Repair`.
+- **Unrepairable Files Are Quarantined:** If a broken archive has no workshop catalog entry, `Reload Mods` renames it to `<name>.dll.broken` instead of leaving zip bytes where TLDLoader expects an assembly, so the remaining mods still load. Repaired mods that were disabled stay disabled.
+- **Loader Reinstall Cleanliness:** Installing TLDLoader now clears `Mods/Assets` before extracting `TLDPatcher.zip`, writes `patcher.tldlinux.json` atomically, and compares game versions after trimming whitespace (avoids false "version changed" prompts).
+- **Local Archive Import:** Importing a local file that is a ZIP regardless of its `.dll`/`.zip` extension now extracts it instead of copying it verbatim.
+
+### Tests
+- Added `test_broken_archive_detection_and_reload_cleanup` covering archive magic detection, broken-mod listing, stale record pruning, and `broken_archive` scanning.
+
 ## [1.0.1] - 2026-11-29
 
 ### Fixed

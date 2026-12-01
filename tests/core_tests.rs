@@ -3,8 +3,9 @@ use std::io::Write;
 use tempfile::TempDir;
 use tld_linux::core::config::{AppConfig, InstalledModRecord};
 use tld_linux::core::mods::{
-    canonical_dll_name, delete_local_modpack, install_local_mod, list_local_modpacks,
-    parse_modpack_txt, remove_mod, save_local_modpack, scan_installed_mods, set_mod_enabled,
+    canonical_dll_name, delete_local_modpack, file_is_zip_archive, install_local_mod,
+    is_zip_archive, link_points_to_zip, list_broken_mods, list_local_modpacks, parse_modpack_txt,
+    reload_mods, remove_mod, save_local_modpack, scan_installed_mods, set_mod_enabled,
 };
 use tld_linux::core::patcher::{
     check_loader_status, detect_game_version, required_loader_files, rewrite_to_pages_mirror,
@@ -299,6 +300,90 @@ fn test_beta_branch_detection_and_local_modpacks() {
         Some("https://kolbenlp.gitlab.io/WorkshopTLDMods/Modpacks/vanillaen.txt")
     );
     assert_eq!(rewrite_to_pages_mirror("https://example.com/a.dll"), None);
+}
+
+#[test]
+fn test_broken_archive_detection_and_reload_cleanup() {
+    let tmp = TempDir::new().unwrap();
+    let prefix = tmp.path().join("TheLongDrive");
+    let mods = prefix.join("Mods");
+    fs::create_dir_all(&mods).unwrap();
+
+    // A `.dll` file that actually contains a ZIP archive (legacy install bug).
+    let mut zip_buf = Vec::new();
+    {
+        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut zip_buf));
+        let opts = zip::write::SimpleFileOptions::default();
+        zw.start_file("M-ultiTool.dll", opts).unwrap();
+        zw.write_all(b"PE").unwrap();
+        zw.finish().unwrap();
+    }
+    fs::write(mods.join("M-ultiTool.dll"), &zip_buf).unwrap();
+    fs::write(mods.join("Normal.dll"), b"MZ").unwrap();
+
+    assert!(is_zip_archive(&zip_buf));
+    assert!(file_is_zip_archive(&mods.join("M-ultiTool.dll")));
+    assert!(!file_is_zip_archive(&mods.join("Normal.dll")));
+    assert!(link_points_to_zip("https://example.com/mod.zip?inline=false"));
+    assert!(!link_points_to_zip("https://example.com/mod.dll"));
+
+    let broken = list_broken_mods(&prefix);
+    assert_eq!(broken.len(), 1);
+    assert_eq!(broken[0].0, "M-ultiTool.dll");
+
+    // scan_installed_mods flags the archive-as-dll file.
+    let scanned = scan_installed_mods(&prefix, &AppConfig::default(), &[]);
+    let multi = scanned
+        .iter()
+        .find(|m| m.file_name == "M-ultiTool.dll")
+        .unwrap();
+    assert!(multi.broken_archive);
+    let normal = scanned.iter().find(|m| m.file_name == "Normal.dll").unwrap();
+    assert!(!normal.broken_archive);
+
+    let mut cfg = AppConfig::default();
+    cfg.installed_mods.insert(
+        "M-ultiTool.dll".to_string(),
+        InstalledModRecord {
+            file_name: "M-ultiTool.dll".to_string(),
+            name: "M-ultiTool".to_string(),
+            version: "4.0.1".to_string(),
+            installed_at: String::new(),
+            enabled: true,
+        },
+    );
+    cfg.installed_mods.insert(
+        "Ghost.dll".to_string(),
+        InstalledModRecord {
+            file_name: "Ghost.dll".to_string(),
+            name: "Ghost".to_string(),
+            version: "1.0".to_string(),
+            installed_at: String::new(),
+            enabled: true,
+        },
+    );
+
+    let client = tld_linux::core::workshop::build_http_client().unwrap();
+    let report = reload_mods(&client, &prefix, &mut cfg, &[], |_, _, _| {});
+
+    // Broken archive is detected, but without a catalog entry it cannot be repaired.
+    assert_eq!(report.broken_found, 1);
+    assert_eq!(report.repaired.len(), 0);
+    assert_eq!(report.failed.len(), 1);
+    assert!(report.failed[0].contains("not found"));
+    // The card is moved aside so TLDLoader does not choke on a zip-as-dll file.
+    assert_eq!(report.quarantined, vec!["M-ultiTool.dll".to_string()]);
+    assert!(!mods.join("M-ultiTool.dll").exists());
+    assert!(mods.join("M-ultiTool.dll.broken").exists());
+    // Stale record for a file that no longer exists is pruned.
+    assert_eq!(report.stale_records_removed, 1);
+    assert!(!cfg.installed_mods.contains_key("Ghost.dll"));
+    assert!(cfg.installed_mods.contains_key("M-ultiTool.dll"));
+
+    // The quarantined file is no longer reported as an installed mod.
+    let after = scan_installed_mods(&prefix, &cfg, &[]);
+    assert!(after.iter().all(|m| m.file_name != "M-ultiTool.dll"));
+    assert!(after.iter().any(|m| m.file_name == "Normal.dll"));
 }
 
 #[test]

@@ -1,5 +1,8 @@
+use crate::core::mods::reload_mods;
 use crate::core::patcher::{install_loader, uninstall_loader, LoaderStatus};
-use crate::core::steam::RECOMMENDED_LAUNCH_OPTIONS;
+use crate::core::steam::{
+    is_tld_running, launch_game, stop_tld_game, RECOMMENDED_LAUNCH_OPTIONS,
+};
 use crate::ui::{spawn_bg_progress, AppState, BgMsg, SmoothProgress};
 use adw::prelude::*;
 use gtk::gio;
@@ -76,7 +79,32 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     loader_group.add(&loader_row);
     loader_group.add(&launch_opts_row);
 
-    // 2. Environment & Paths
+    let reload_progress = SmoothProgress::new();
+
+    // 2. Mods
+    let mods_group = adw::PreferencesGroup::builder()
+        .title("Mods")
+        .description("Repair broken mod files and reload TLDLoader")
+        .build();
+
+    let reload_row = adw::ActionRow::builder()
+        .title("Reload Mods")
+        .subtitle(
+            "Reinstall mods that were saved as archives and restart The Long Drive so TLDLoader rescans the Mods folder",
+        )
+        .build();
+    reload_row.add_prefix(&gtk::Image::from_icon_name("view-refresh-symbolic"));
+
+    let reload_btn = gtk::Button::builder()
+        .label("Reload")
+        .valign(gtk::Align::Center)
+        .tooltip_text("Repair broken mods and restart the game to reload mods")
+        .build();
+    reload_row.add_suffix(&reload_btn);
+
+    mods_group.add(&reload_row);
+
+    // 3. Environment & Paths
     let paths_group = adw::PreferencesGroup::builder()
         .title("Environment and Paths")
         .description("Detected Steam, game directory, branch, and Proton prefix")
@@ -166,6 +194,8 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
 
     root.append(&loader_group);
     root.append(loader_progress.widget());
+    root.append(&mods_group);
+    root.append(reload_progress.widget());
     root.append(&paths_group);
     root.append(&prefs_group);
     root.append(&logs_group);
@@ -177,6 +207,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     outer.append(&scrolled);
 
     let is_loader_busy = Rc::new(std::cell::Cell::new(false));
+    let is_reloading = Rc::new(std::cell::Cell::new(false));
 
     // Refresh hook
     {
@@ -193,6 +224,9 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         let uninstall_btn = uninstall_btn.clone();
         let log_buffer = log_buffer.clone();
         let is_loader_busy_hook = Rc::clone(&is_loader_busy);
+        let reload_btn = reload_btn.clone();
+        let reload_row = reload_row.clone();
+        let is_reloading_hook = Rc::clone(&is_reloading);
 
         let hook: Rc<dyn Fn()> = Rc::new(move || {
             let st = state_ref.borrow();
@@ -203,6 +237,19 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 beta_banner.set_title(&format!(
                     "Non-vanilla Steam branch '{bname}' detected. TLDLoader targets the stable Mono branch; newer betas may require BepInEx."
                 ));
+            }
+
+            let reloading = is_reloading_hook.get();
+            let reload_ready = st.discovery.prefix_user_path.is_some()
+                && st.discovery.game_path.is_some()
+                && !reloading;
+            reload_btn.set_sensitive(reload_ready);
+            if reloading {
+                reload_row.set_subtitle("Repairing mods and restarting the game...");
+            } else {
+                reload_row.set_subtitle(
+                    "Reinstall mods that were saved as archives and restart The Long Drive so TLDLoader rescans the Mods folder",
+                );
             }
 
             match (&st.discovery.steam_root, st.discovery.steam_kind) {
@@ -406,6 +453,168 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 }
             }
             AppState::notify_ui(&state);
+        });
+    }
+
+    // Reload mods: repair broken archives, then optionally restart the game
+    {
+        let state = Rc::clone(state);
+        let reload_btn_ref = reload_btn.clone();
+        let prog_ref = reload_progress.clone();
+        let is_reloading_flag = Rc::clone(&is_reloading);
+
+        let start: Rc<dyn Fn(bool)> = Rc::new({
+            let state = Rc::clone(&state);
+            let reload_btn_ref = reload_btn_ref.clone();
+            let prog_ref = prog_ref.clone();
+            let is_reloading_flag = Rc::clone(&is_reloading_flag);
+            move |restart: bool| {
+                let (pp, client, mut cfg, catalog, kind) = {
+                    let st = state.borrow();
+                    (
+                        st.discovery.prefix_user_path.clone(),
+                        st.http.clone(),
+                        st.config.clone(),
+                        st.workshop_mods.clone(),
+                        st.discovery.steam_kind,
+                    )
+                };
+                let Some(pp) = pp else {
+                    state.borrow_mut().show_toast("Proton prefix path not found");
+                    return;
+                };
+
+                is_reloading_flag.set(true);
+                reload_btn_ref.set_sensitive(false);
+                prog_ref.start();
+                state.borrow_mut().log("Reloading mods...");
+
+                let state_done = Rc::clone(&state);
+                let btn_done = reload_btn_ref.clone();
+                let prog_step = prog_ref.clone();
+                let prog_done = prog_ref.clone();
+                let is_reloading_done = Rc::clone(&is_reloading_flag);
+
+                spawn_bg_progress(
+                    move |tx| {
+                        let report =
+                            reload_mods(&client, &pp, &mut cfg, &catalog, |idx, total, name| {
+                                let frac = if total > 0 {
+                                    Some((idx as f64 / total as f64).clamp(0.0, 0.99))
+                                } else {
+                                    None
+                                };
+                                let _ = tx.send(BgMsg::Progress(frac, name.to_string()));
+                            });
+
+                        let restart_res = if restart {
+                            let _ = stop_tld_game();
+                            let deadline = std::time::Instant::now()
+                                + std::time::Duration::from_secs(20);
+                            while is_tld_running() && std::time::Instant::now() < deadline {
+                                std::thread::sleep(std::time::Duration::from_millis(200));
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(600));
+                            launch_game(kind).map_err(|e| format!("{e:#}"))
+                        } else {
+                            Ok(())
+                        };
+                        (report, cfg, restart_res)
+                    },
+                    move |frac, _| {
+                        prog_step.set_target(frac);
+                    },
+                    move |(report, new_cfg, restart_res)| {
+                        is_reloading_done.set(false);
+                        btn_done.set_sensitive(true);
+                        prog_done.finish();
+                        {
+                            let mut st = state_done.borrow_mut();
+                            st.config = new_cfg;
+                            st.refresh_local_state();
+                            if report.broken_found == 0 {
+                                st.log("Reload mods: no broken archives found");
+                            }
+                            for name in &report.repaired {
+                                st.log(format!("Repaired mod '{name}'"));
+                            }
+                            for err in &report.failed {
+                                st.log(format!("Repair failed: {err}"));
+                            }
+                            for name in &report.quarantined {
+                                st.log(format!("Moved unrepairable mod '{name}' aside"));
+                            }
+                            if report.stale_records_removed > 0 {
+                                st.log(format!(
+                                    "Removed {} stale mod record(s)",
+                                    report.stale_records_removed
+                                ));
+                            }
+
+                            let repaired = report.repaired.len();
+                            let moved_aside = report.quarantined.len();
+                            let toast = if restart {
+                                match &restart_res {
+                                    Ok(()) => {
+                                        st.log("Restarted The Long Drive to reload mods");
+                                        if repaired > 0 {
+                                            format!(
+                                                "Repaired {repaired} mod(s) and restarted the game"
+                                            )
+                                        } else {
+                                            "Restarted The Long Drive to reload mods".to_string()
+                                        }
+                                    }
+                                    Err(e) => {
+                                        st.log(format!("Failed to restart game: {e}"));
+                                        "Mods repaired, but the game could not be restarted"
+                                            .to_string()
+                                    }
+                                }
+                            } else if repaired > 0 {
+                                format!("Repaired {repaired} mod(s). Start the game to load them")
+                            } else if moved_aside > 0 {
+                                format!(
+                                    "Moved {moved_aside} unrecoverable mod file(s) aside. Start the game"
+                                )
+                            } else if report.broken_found == 0 {
+                                "All mod files look valid. Start the game to load them"
+                                    .to_string()
+                            } else {
+                                "Reloaded mods. Start the game to load them".to_string()
+                            };
+                            st.show_toast(&toast);
+                        }
+                        AppState::notify_ui(&state_done);
+                    },
+                );
+            }
+        });
+
+        let start_click = Rc::clone(&start);
+        reload_btn.connect_clicked(move |_| {
+            if is_tld_running() {
+                let dialog = adw::MessageDialog::builder()
+                    .heading("Restart The Long Drive?")
+                    .body("TLDLoader only reads the Mods folder when the game starts. Restart the game now to reload your mods? Any unsaved progress will be lost.")
+                    .modal(true)
+                    .build();
+                dialog.add_response("cancel", "Cancel");
+                dialog.add_response("restart", "Restart Game");
+                dialog.set_response_appearance("restart", adw::ResponseAppearance::Suggested);
+                dialog.set_close_response("cancel");
+                dialog.set_default_response(Some("cancel"));
+                let start_resp = Rc::clone(&start_click);
+                dialog.connect_response(None, move |dlg: &adw::MessageDialog, response| {
+                    dlg.close();
+                    if response == "restart" {
+                        start_resp(true);
+                    }
+                });
+                dialog.present();
+            } else {
+                start_click(false);
+            }
         });
     }
 

@@ -6,7 +6,12 @@ Technical architecture memo and maintenance guide for **TLD-Linux**, a native Li
 
 ## Version Changelog
 
-- **v1.0.1 (Latest)**:
+- **v1.0.2 (Latest)**:
+  - **Archive-Backed Mod Fix:** Mods whose catalog `FileName` is `.dll` but `Link` is a `.zip` (51 entries, including `M-ultiTool`) are now detected by ZIP magic/extension and extracted into `Mods/`; previously raw ZIP bytes were written as `.dll` and TLDLoader ignored them.
+  - **Reload Mods Action:** Added **Settings → Mods → Reload Mods**, which repairs broken archive mods, prunes stale config records, and restarts the game (with confirmation) so TLDLoader rescans the `Mods` folder.
+  - **Broken Mod Detection:** `scan_installed_mods` reports `broken_archive`, the Installed tab warns about such files, and the Workshop button becomes `Repair`.
+
+- **v1.0.1**:
   - **Update Check & ZIP `.disabled` Fix:** Wired `config.check_mod_updates` into `scan_installed_mods` with instant UI refresh, and cleaned up stale `.dll.disabled` duplicates on `.zip` mod/modpack installs.
   - **UI Stability & Busy Guards:** Cached `Play / Launching... / Close Game` button state, protected active install/update/loader buttons from mid-operation `notify_ui` re-enabling, synced Workshop detail selection on filter/category change, validated empty modpack names, and removed the artificial delay in `Auto-Detect All`.
   - **HTTP & Packaging Polish:** Increased HTTP timeout to `120s`, synced `User-Agent` with `CARGO_PKG_VERSION`, fixed `tld-linux.metainfo.xml` license metadata (`MIT` / `CC0-1.0`), and added `256x256` PNG icon install to `PKGBUILD`.
@@ -66,7 +71,7 @@ TLD-Linux/
 │       ├── workshop.rs             # Searchable mod catalog, category filter, preview & changelog, install/remove
 │       ├── installed.rs            # Searchable installed mods, switches, info dialog, Update All, local import
 │       ├── modpacks.rs             # Sub-tabs: Workshop Modpacks & My Modpacks (create/edit/apply/delete)
-│       └── settings.rs             # TLDLoader lifecycle, LaunchOptions copy, path overrides, prefs, diagnostics log
+│       └── settings.rs             # TLDLoader lifecycle, Reload Mods, LaunchOptions copy, paths, prefs, diagnostics
 └── tests/
     └── core_tests.rs               # Unit tests for VDF/ACF, patcher, ZipSlip, mod lifecycle, security guards
 ```
@@ -110,13 +115,16 @@ TLD-Linux/
   - Extracted from `TLDPatcher.zip` via `safe_extract_zip`.
 - Metadata & version tracking:
   - Game version is parsed from `<game_path>/TheLongDrive_Data/news.txt` (first line starting with `v` containing `:`).
-  - Written to `<prefix_user_path>/Mods/patcher.tldlinux.json` (`PatcherMeta`).
-  - `check_loader_status` returns `NotInstalled`, `NeedsRepair { missing }`, `GameVersionChanged { installed_for, current }`, or `Installed { game_version }`.
+  - Written to `<prefix_user_path>/Mods/patcher.tldlinux.json` (`PatcherMeta`) via `patcher.tldlinux.json.tmp` + rename, so a crashed install cannot corrupt the record.
+  - The `Mods/Assets` folder is cleared before extracting `TLDPatcher.zip` so stale files from older loader versions are removed.
+  - `check_loader_status` returns `NotInstalled`, `NeedsRepair { missing }`, `GameVersionChanged { installed_for, current }` (versions compared after trimming whitespace), or `Installed { game_version }`.
 
 ### Mods & Modpacks (`src/core/mods.rs`)
 - Mods live in `<prefix_user_path>/Mods/` as `*.dll` (enabled) or `*.dll.disabled` (disabled).
-- `scan_installed_mods` matches `.dll`/`.dll.disabled` files against `AppConfig.installed_mods` and the Workshop catalog. Respects `config.check_mod_updates`.
-- `install_workshop_mod_with_progress` resolves `Dependency` fields recursively with cycle detection (`visited` set), supports both `.dll` and `.zip` mods, and removes stale `.dll.disabled` counterparts.
+- **Archive detection:** `is_zip_archive` / `file_is_zip_archive` / `link_points_to_zip` decide by ZIP magic (`PK\x03\x04`, `PK\x05\x06`, `PK\x07\x08`), `.zip` filename, or `.zip` link. Never trust `FileName` alone: 51 catalog mods (e.g. `M-ultiTool.dll` + `M-ultiTool_v3.0.2.zip`) are zip-backed.
+- `scan_installed_mods` matches `.dll`/`.dll.disabled` files against `AppConfig.installed_mods` and the Workshop catalog. Respects `config.check_mod_updates` and sets `broken_archive` when a `.dll` file actually contains a ZIP.
+- `install_workshop_mod_with_progress` resolves `Dependency` fields recursively with cycle detection (`visited` set), extracts zip-backed mods into `Mods/`, supports both `.dll` and `.zip` mods, and removes stale `.dll.disabled` counterparts.
+- `reload_mods` powers **Settings → Reload Mods**: prunes config records whose files are gone, finds broken archives via `list_broken_mods`, re-downloads/reinstalls them from the catalog, and reports `ReloadReport { repaired, failed, quarantined, broken_found, stale_records_removed }`. Repaired mods that were `.dll.disabled` stay disabled; archives with no catalog entry are renamed to `<name>.dll.broken` so they cannot break TLDLoader.
 - Local modpacks live in `<prefix_user_path>/Modpacks/*.txt` (one `.dll` filename per line, `#` comments allowed).
 - `apply_mod_list` disables currently enabled mods not in the modpack, enables/keeps listed mods, and downloads missing ones from the Workshop catalog.
 

@@ -7,7 +7,7 @@
 **Native Linux mod loader & workshop manager for *The Long Drive*.**  
 *Pure Rust • GTK4 + Libadwaita • Native & Flatpak Steam • Proton Ready • x86_64 & ARM64*
 
-[![Version](https://img.shields.io/badge/Version-v1.0.1-0ea5e9.svg)](https://github.com/Qyzom/TLD-Linux/releases)
+[![Version](https://img.shields.io/badge/Version-v1.0.2-0ea5e9.svg)](https://github.com/Qyzom/TLD-Linux/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2021_Edition-orange.svg)](https://www.rust-lang.org/)
 [![UI](https://img.shields.io/badge/UI-GTK4_%2B_Libadwaita-blueviolet.svg)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
@@ -43,6 +43,7 @@
 - **Proton Launch Options Helper:** Checks `localconfig.vdf` and provides one-click clipboard copy for `WINEDLLOVERRIDES="winhttp=n,b" %command%`.
 - **Workshop Catalog:** Search, filter by category, view mod previews, descriptions, changelogs, and install with automatic dependency resolution.
 - **Installed Mods & Modpacks:** Toggle mods on/off (`.dll` / `.dll.disabled`), batch update, import local `.dll` or `.zip` mods, and install curated modpacks.
+- **Reload & Repair:** Archive-backed mods (a `.dll` catalog entry whose download is a `.zip`, e.g. *M-ultiTool*) are now extracted correctly, and **Settings → Mods → Reload Mods** repairs existing broken installs before restarting the game so TLDLoader rescans the Mods folder.
 - **Security & Reliability:** Strict ZipSlip path-traversal protection during archive extraction and non-blocking background I/O.
 
 ---
@@ -66,16 +67,16 @@ Prebuilt packages for **`x86_64`** and **`aarch64`** are available on the [Relea
 
 - **AppImage (Portable):**
   ```bash
-  chmod +x TLD-Linux-1.0.1-x86_64.AppImage
-  ./TLD-Linux-1.0.1-x86_64.AppImage
+  chmod +x TLD-Linux-1.0.2-x86_64.AppImage
+  ./TLD-Linux-1.0.2-x86_64.AppImage
   ```
 - **Debian / Ubuntu:**
   ```bash
-  sudo apt install ./tld-linux_1.0.1_amd64.deb
+  sudo apt install ./tld-linux_1.0.2_amd64.deb
   ```
 - **Fedora / RHEL:**
   ```bash
-  sudo dnf install ./TLD-Linux-1.0.1-1.x86_64.rpm
+  sudo dnf install ./TLD-Linux-1.0.2-1.x86_64.rpm
   ```
 - **Arch Linux / CachyOS:**
   Use [PKGBUILD](packaging/arch/PKGBUILD) (`makepkg -si`).

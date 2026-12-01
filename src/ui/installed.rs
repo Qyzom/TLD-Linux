@@ -156,10 +156,13 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 };
                 let origin = if m.is_local_only { "Local" } else { "Workshop" };
                 let size_kb = (m.size_bytes as f64 / 1024.0).max(1.0);
-                let subtitle = format!(
+                let mut subtitle = format!(
                     "{}  •  {}  •  {}  •  {:.0} KB",
                     m.file_name, ver_text, origin, size_kb
                 );
+                if m.broken_archive {
+                    subtitle.push_str("  •  Broken archive (use Reload Mods)");
+                }
 
                 let row = adw::ActionRow::builder()
                     .title(glib::markup_escape_text(&m.display_name))

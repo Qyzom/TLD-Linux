@@ -4,6 +4,7 @@ use crate::core::workshop::WorkshopMod;
 use anyhow::{bail, Context, Result};
 use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -24,6 +25,180 @@ pub struct InstalledModEntry {
     pub update_available: bool,
     pub size_bytes: u64,
     pub is_local_only: bool,
+    pub broken_archive: bool,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct ReloadReport {
+    pub repaired: Vec<String>,
+    pub failed: Vec<String>,
+    pub quarantined: Vec<String>,
+    pub broken_found: usize,
+    pub stale_records_removed: usize,
+}
+
+pub fn is_zip_archive(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK\x03\x04")
+        || bytes.starts_with(b"PK\x05\x06")
+        || bytes.starts_with(b"PK\x07\x08")
+}
+
+pub fn file_is_zip_archive(path: &Path) -> bool {
+    let Ok(mut f) = fs::File::open(path) else {
+        return false;
+    };
+    let mut magic = [0u8; 4];
+    matches!(f.read(&mut magic), Ok(4)) && is_zip_archive(&magic)
+}
+
+pub fn link_points_to_zip(link: &str) -> bool {
+    let path = link.split(['?', '#']).next().unwrap_or(link);
+    path.to_ascii_lowercase().ends_with(".zip")
+}
+
+/// Returns every `*.dll` / `*.dll.disabled` in the Mods folder whose content
+/// is actually a ZIP archive (a legacy bug wrote archives as `.dll` files).
+pub fn list_broken_mods(prefix_user_path: &Path) -> Vec<(String, PathBuf)> {
+    let dir = mods_dir(prefix_user_path);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(raw_name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Some(canon) = canonical_dll_name(raw_name) else {
+            continue;
+        };
+        if file_is_zip_archive(&path) {
+            found.push((canon, path));
+        }
+    }
+    found.sort_by_key(|a| a.0.to_lowercase());
+    found
+}
+
+pub fn find_catalog_match<'a>(
+    catalog: &'a [WorkshopMod],
+    file_name: &str,
+    display_name: &str,
+) -> Option<&'a WorkshopMod> {
+    catalog.iter().find(|m| {
+        m.file_name.eq_ignore_ascii_case(file_name) || m.name.eq_ignore_ascii_case(display_name)
+    })
+}
+
+/// Repairs mods that were installed as ZIP archives under a `.dll` filename and
+/// prunes config records for mods that no longer exist on disk.
+pub fn reload_mods<F>(
+    client: &reqwest::blocking::Client,
+    prefix_user_path: &Path,
+    config: &mut AppConfig,
+    catalog: &[WorkshopMod],
+    mut on_progress: F,
+) -> ReloadReport
+where
+    F: FnMut(usize, usize, &str),
+{
+    let mut report = ReloadReport::default();
+    let dir = mods_dir(prefix_user_path);
+
+    let mut live: HashSet<String> = HashSet::new();
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            if let Some(raw_name) = entry.path().file_name().and_then(|n| n.to_str()) {
+                if let Some(canon) = canonical_dll_name(raw_name) {
+                    live.insert(canon.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+    let before = config.installed_mods.len();
+    config
+        .installed_mods
+        .retain(|key, _| live.contains(&key.to_ascii_lowercase()));
+    report.stale_records_removed = before.saturating_sub(config.installed_mods.len());
+
+    let broken = list_broken_mods(prefix_user_path);
+    report.broken_found = broken.len();
+    let total = broken.len();
+
+    for (idx, (canon, path)) in broken.into_iter().enumerate() {
+        on_progress(idx, total, &canon);
+        let was_disabled = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".disabled"));
+        let display_name = config
+            .installed_mods
+            .get(&canon)
+            .map(|r| r.name.clone())
+            .or_else(|| {
+                config
+                    .installed_mods
+                    .values()
+                    .find(|r| r.file_name.eq_ignore_ascii_case(&canon))
+                    .map(|r| r.name.clone())
+            })
+            .unwrap_or_else(|| {
+                Path::new(&canon)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&canon)
+                    .to_string()
+            });
+
+        match find_catalog_match(catalog, &canon, &display_name) {
+            Some(item) if !item.link.trim().is_empty() => {
+                match install_workshop_mod(client, item, prefix_user_path, config, catalog) {
+                    Ok(_) => {
+                        let disabled_path = dir.join(format!("{canon}.disabled"));
+                        if disabled_path.exists() && file_is_zip_archive(&disabled_path) {
+                            let _ = fs::remove_file(&disabled_path);
+                        }
+                        // Drop the archive disguised as a `.dll` once a real
+                        // assembly has been installed next to it.
+                        if path.exists() && file_is_zip_archive(&path) {
+                            let _ = fs::remove_file(&path);
+                        }
+                        let enabled_path = dir.join(&canon);
+                        if was_disabled && enabled_path.exists() && !disabled_path.exists() {
+                            let _ = fs::rename(&enabled_path, &disabled_path);
+                            if let Some(record) = config.installed_mods.get_mut(&canon) {
+                                record.enabled = false;
+                            }
+                        }
+                        report.repaired.push(item.name.clone());
+                    }
+                    Err(e) => report.failed.push(format!("{}: {e}", display_name)),
+                }
+            }
+            _ => {
+                // Without a catalog entry the file cannot be repaired, but
+                // leaving zip bytes under a `.dll` name makes TLDLoader fail.
+                // Quarantine it so the rest of the mods still load.
+                let quarantine = path.with_file_name(format!("{canon}.broken"));
+                if fs::rename(&path, &quarantine).is_ok() {
+                    report.quarantined.push(canon.clone());
+                }
+                report.failed.push(format!(
+                    "{display_name}: not found in the workshop catalog (moved aside as {})",
+                    quarantine
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("*.broken")
+                ));
+            }
+        }
+    }
+
+    on_progress(total, total, "done");
+    report
 }
 
 pub fn mods_dir(prefix_user_path: &Path) -> PathBuf {
@@ -72,7 +247,9 @@ pub fn scan_installed_mods(
 
         let enabled = !raw_name.ends_with(".disabled");
         let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        let broken_archive = file_is_zip_archive(&path);
 
+        let canon_trimmed = canon.trim();
         let record = config
             .installed_mods
             .get(&canon)
@@ -80,16 +257,16 @@ pub fn scan_installed_mods(
                 config
                     .installed_mods
                     .values()
-                    .find(|r| r.file_name.eq_ignore_ascii_case(&canon))
+                    .find(|r| r.file_name.trim().eq_ignore_ascii_case(canon_trimmed))
             });
 
         let catalog_match = catalog.iter().find(|m| {
-            m.file_name.eq_ignore_ascii_case(&canon)
-                || Path::new(&m.file_name)
+            m.file_name.trim().eq_ignore_ascii_case(canon_trimmed)
+                || Path::new(m.file_name.trim())
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .map(|stem| {
-                        Path::new(&canon)
+                        Path::new(canon_trimmed)
                             .file_stem()
                             .and_then(|cs| cs.to_str())
                             .map(|cs| cs.eq_ignore_ascii_case(stem))
@@ -109,11 +286,13 @@ pub fn scan_installed_mods(
                     .to_string()
             });
 
-        let installed_version = record.map(|r| r.version.clone());
-        let latest_version = catalog_match.map(|m| m.version.clone());
+        let installed_version = record.map(|r| r.version.trim().to_string());
+        let latest_version = catalog_match.map(|m| m.version.trim().to_string());
         let update_available = if config.check_mod_updates {
             match (&installed_version, &latest_version) {
-                (Some(inst), Some(lat)) => !inst.is_empty() && !lat.is_empty() && inst != lat,
+                (Some(inst), Some(lat)) => {
+                    !lat.is_empty() && (inst.is_empty() || !inst.eq_ignore_ascii_case(lat))
+                }
                 _ => false,
             }
         } else {
@@ -130,6 +309,7 @@ pub fn scan_installed_mods(
             update_available,
             size_bytes,
             is_local_only: catalog_match.is_none(),
+            broken_archive,
         });
     }
 
@@ -272,12 +452,16 @@ fn install_workshop_mod_recursive(
 
     let file_name = sanitized_file_name(&mod_item.file_name, &mod_item.link)?;
     let lower = file_name.to_ascii_lowercase();
+    let is_archive =
+        is_zip_archive(&bytes) || lower.ends_with(".zip") || link_points_to_zip(&mod_item.link);
 
-    if lower.ends_with(".zip") {
+    if is_archive {
         let extracted = safe_extract_zip(&bytes, &dir)?;
+        let mut found_dlls = 0usize;
         for path in extracted {
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.to_ascii_lowercase().ends_with(".dll") {
+                    found_dlls += 1;
                     let disabled_path = dir.join(format!("{name}.disabled"));
                     if disabled_path.exists() {
                         let _ = fs::remove_file(disabled_path);
@@ -294,6 +478,12 @@ fn install_workshop_mod_recursive(
                     );
                 }
             }
+        }
+        if found_dlls == 0 {
+            bail!(
+                "Archive for '{}' does not contain any .dll mods",
+                mod_item.name
+            );
         }
     } else {
         // Remove disabled counterpart if updating/reinstalling
@@ -334,8 +524,9 @@ pub fn install_local_mod(
         .context("Invalid local mod filename")?
         .to_string();
     let lower = file_name.to_ascii_lowercase();
+    let is_archive = lower.ends_with(".zip") || file_is_zip_archive(source_path);
 
-    if lower.ends_with(".zip") {
+    if is_archive {
         let bytes = fs::read(source_path)?;
         let extracted = safe_extract_zip(&bytes, &dir)?;
         for path in extracted {
@@ -496,8 +687,7 @@ where
     fs::create_dir_all(&mp_dir)?;
     fs::create_dir_all(&m_dir)?;
 
-    let is_zip = bytes.starts_with(b"PK")
-        || modpack.file_name.to_ascii_lowercase().ends_with(".zip");
+    let is_zip = is_zip_archive(&bytes) || modpack.file_name.to_ascii_lowercase().ends_with(".zip");
 
     if is_zip {
         let pack_dir = mp_dir.join(sanitize_folder_name(&modpack.name));

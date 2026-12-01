@@ -91,7 +91,8 @@ pub fn check_loader_status(game_path: &Path, prefix_user_path: Option<&Path>) ->
         let meta_path = prefix.join("Mods/patcher.tldlinux.json");
         if let Ok(raw) = fs::read_to_string(&meta_path) {
             if let Ok(meta) = serde_json::from_str::<PatcherMeta>(&raw) {
-                if !meta.game_version.is_empty() && &meta.game_version != cur {
+                let installed = meta.game_version.trim();
+                if !installed.is_empty() && installed != cur.trim() {
                     return LoaderStatus::GameVersionChanged {
                         installed_for: meta.game_version,
                         current: cur.clone(),
@@ -186,6 +187,9 @@ where
     let assets_dir = mods_dir.join("Assets");
     let modpacks_dir = prefix_user_path.join("Modpacks");
     let modpack_dir = prefix_user_path.join("Modpack");
+    if assets_dir.exists() {
+        let _ = fs::remove_dir_all(&assets_dir);
+    }
     fs::create_dir_all(&assets_dir)?;
     fs::create_dir_all(&modpacks_dir)?;
     fs::create_dir_all(&modpack_dir)?;
@@ -212,10 +216,11 @@ where
         game_version: detect_game_version(game_path).unwrap_or_default(),
         installed_at: chrono::Utc::now().to_rfc3339(),
     };
-    fs::write(
-        mods_dir.join("patcher.tldlinux.json"),
-        serde_json::to_string_pretty(&meta)?,
-    )?;
+    let meta_path = mods_dir.join("patcher.tldlinux.json");
+    let meta_json = serde_json::to_string_pretty(&meta)?;
+    let tmp_path = mods_dir.join("patcher.tldlinux.json.tmp");
+    fs::write(&tmp_path, &meta_json)?;
+    fs::rename(&tmp_path, &meta_path)?;
 
     on_progress("TLDLoader installation complete.");
     Ok(())

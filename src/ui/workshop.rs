@@ -267,7 +267,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 Some(im) => {
                     remove_btn.set_visible(true);
                     remove_btn.set_sensitive(!any_installing);
-                    if im.update_available {
+                    if im.broken_archive {
+                        install_btn.set_label("Repair");
+                        install_btn.add_css_class("suggested-action");
+                        install_btn.set_sensitive(has_prefix && !any_installing);
+                    } else if im.update_available {
                         install_btn.set_label("Update");
                         install_btn.add_css_class("suggested-action");
                         install_btn.set_sensitive(has_prefix && !any_installing);
