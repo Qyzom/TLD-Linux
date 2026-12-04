@@ -186,26 +186,46 @@ where
     let mods_dir = prefix_user_path.join("Mods");
     let assets_dir = mods_dir.join("Assets");
     let modpacks_dir = prefix_user_path.join("Modpacks");
-    let modpack_dir = prefix_user_path.join("Modpack");
-    if assets_dir.exists() {
-        let _ = fs::remove_dir_all(&assets_dir);
-    }
-    fs::create_dir_all(&assets_dir)?;
+    fs::create_dir_all(&mods_dir)?;
     fs::create_dir_all(&modpacks_dir)?;
-    fs::create_dir_all(&modpack_dir)?;
 
-    on_progress("Downloading TLDLoader.dll...");
-    download_to_file(client, URL_TLD_LOADER_DLL, &managed.join("TLDLoader.dll"))?;
+    let stage_dir = mods_dir.join(".tld_stage");
+    if stage_dir.exists() {
+        let _ = fs::remove_dir_all(&stage_dir);
+    }
+    fs::create_dir_all(&stage_dir)?;
 
-    on_progress("Downloading 0Harmony.dll...");
-    download_to_file(client, URL_HARMONY_DLL, &managed.join("0Harmony.dll"))?;
+    let stage_result = (|| -> Result<()> {
+        on_progress("Downloading TLDLoader.dll...");
+        download_to_file(client, URL_TLD_LOADER_DLL, &stage_dir.join("TLDLoader.dll"))?;
 
-    on_progress("Downloading Mono.Cecil.dll...");
-    download_to_file(client, URL_MONO_CECIL_DLL, &managed.join("Mono.Cecil.dll"))?;
+        on_progress("Downloading 0Harmony.dll...");
+        download_to_file(client, URL_HARMONY_DLL, &stage_dir.join("0Harmony.dll"))?;
 
-    on_progress("Downloading and extracting TLDPatcher.zip...");
-    let patcher_bytes = download_bytes(client, URL_TLD_PATCHER_ZIP)?;
-    safe_extract_zip(&patcher_bytes, &assets_dir)?;
+        on_progress("Downloading Mono.Cecil.dll...");
+        download_to_file(client, URL_MONO_CECIL_DLL, &stage_dir.join("Mono.Cecil.dll"))?;
+
+        on_progress("Downloading and extracting TLDPatcher.zip...");
+        let patcher_bytes = download_bytes(client, URL_TLD_PATCHER_ZIP)?;
+        let stage_assets = stage_dir.join("Assets");
+        fs::create_dir_all(&stage_assets)?;
+        safe_extract_zip(&patcher_bytes, &stage_assets)?;
+        Ok(())
+    })();
+
+    if let Err(err) = stage_result {
+        let _ = fs::remove_dir_all(&stage_dir);
+        return Err(err);
+    }
+
+    for dll in ["TLDLoader.dll", "0Harmony.dll", "Mono.Cecil.dll"] {
+        fs::copy(stage_dir.join(dll), managed.join(dll))?;
+    }
+    if assets_dir.exists() {
+        fs::remove_dir_all(&assets_dir)?;
+    }
+    fs::rename(stage_dir.join("Assets"), &assets_dir)?;
+    let _ = fs::remove_dir_all(&stage_dir);
 
     on_progress("Writing Doorstop bootstrapper files...");
     fs::write(managed.join("TLDLoaderBootstrap.dll"), EMBED_BOOTSTRAP_DLL)?;
