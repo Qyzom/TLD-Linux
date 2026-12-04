@@ -2,6 +2,21 @@
 
 All notable changes to **TLD-Linux** are documented in this file.
 
+## [1.0.3] - 2026-12-04
+
+### Bug Fixes
+- Stage `TLDLoader` downloads and `TLDPatcher.zip` extraction in a temporary directory before replacing `Mods/Assets` so network failures never leave `Mods/Assets` deleted.
+- Save renamed local modpack before deleting the old modpack file to prevent data loss on write errors.
+- Handle HTTP client creation errors gracefully in UI initialization instead of panicking.
+- Surface missing catalog mods in logs and toasts when applying local modpacks.
+- Migrate `Reload Mods` confirmation dialog from deprecated `adw::MessageDialog` to `adw::AlertDialog` with parent window binding.
+- Check `kill` exit status in `stop_tld_game()` and fix `"New"` button wording in empty `My Modpacks` state.
+
+### Documentation & Cleanup
+- Remove unused `Modpack/` (singular) directory creation in `install_loader`.
+- Update `.github/workflows/release.yml` to extract release notes from `CHANGELOG.md`.
+- Standardize `README.md`, `AGENTS.md`, and packaging default version fallbacks (`1.0.3`).
+
 ## [1.0.2] - 2026-12-01
 
 ### Added

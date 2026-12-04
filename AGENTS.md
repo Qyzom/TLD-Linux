@@ -160,3 +160,35 @@ TLD-Linux/
    cargo clippy --all-targets -- -D warnings
    cargo test
    ```
+
+
+---
+
+## Documentation & Release Standards
+
+### `README.md` Structure
+All updates to `README.md` must preserve the unified section order:
+1. Title, badges (`Version`, `License`, `Rust`, `UI`), and one-line summary
+2. `## Overview`
+3. `## Features`
+4. `## Installation` (Prebuilt Releases + Building from Source)
+5. `## Usage`
+6. `## Project Structure`
+7. `## License`
+
+Every documented feature, packaging target, and file path must match the actual codebase.
+
+### Version Sync Checklist
+When bumping version `X.Y.Z`, update all of the following atomically:
+- `Cargo.toml` (`version = "X.Y.Z"`) and `Cargo.lock`
+- `packaging/arch/PKGBUILD` (`pkgver=X.Y.Z`)
+- `packaging/deb/build_deb.sh` (`VERSION="${1:-X.Y.Z}"`)
+- `packaging/linux/build_appimage.sh` (`VERSION="${1:-X.Y.Z}"`)
+- `README.md` (Version badge)
+- `CHANGELOG.md` (`## [X.Y.Z]`)
+
+### Release Format & Workflow
+- **Tag:** `vX.Y.Z`
+- **Release Title:** `TLD-Linux vX.Y.Z`
+- **Release Notes Source:** `.github/workflows/release.yml` extracts `## [X.Y.Z]` from `CHANGELOG.md`.
+- **Verification before release:** `cargo clippy --all-targets -- -D warnings && cargo test`.
