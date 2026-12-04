@@ -366,7 +366,10 @@ pub fn is_tld_running() -> bool {
 pub fn stop_tld_game() -> anyhow::Result<()> {
     let pids = find_tld_pids();
     for pid in pids {
-        let _ = Command::new("kill").arg(pid.to_string()).status();
+        let status = Command::new("kill").arg(pid.to_string()).status()?;
+        if !status.success() {
+            anyhow::bail!("kill {pid} exited with status {status}");
+        }
     }
     Ok(())
 }
