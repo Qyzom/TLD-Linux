@@ -466,7 +466,7 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     let empty_status = adw::StatusPage::builder()
         .icon_name("package-x-generic-symbolic")
         .title("No Local Modpacks")
-        .description("Install a modpack from Workshop or click Create Modpack to build your own.")
+        .description("Install a modpack from Workshop or click New to build your own.")
         .vexpand(true)
         .build();
 
@@ -679,11 +679,11 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 return;
             };
 
-            if new_name != old_pack.name {
-                let _ = delete_local_modpack(&pp, &old_pack.file_name);
-            }
             match save_local_modpack(&pp, &new_name, &mods_vec) {
                 Ok(path) => {
+                    if new_name != old_pack.name {
+                        let _ = delete_local_modpack(&pp, &old_pack.file_name);
+                    }
                     let fname = path
                         .file_name()
                         .and_then(|n| n.to_str())
@@ -792,11 +792,23 @@ fn build_local_modpacks(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                     {
                         let mut st = state_done.borrow_mut();
                         match res {
-                            Ok((count, _)) => {
+                            Ok((count, missing)) => {
                                 st.config = new_cfg;
                                 st.refresh_local_state();
-                                st.log(format!("Applied modpack ({count} mods active)"));
-                                st.show_toast(&format!("Applied modpack ({count} mods)"));
+                                if missing.is_empty() {
+                                    st.log(format!("Applied modpack ({count} mods active)"));
+                                    st.show_toast(&format!("Applied modpack ({count} mods)"));
+                                } else {
+                                    st.log(format!(
+                                        "Applied modpack ({count} mods active; {} not in catalog: {})",
+                                        missing.len(),
+                                        missing.join(", ")
+                                    ));
+                                    st.show_toast(&format!(
+                                        "Applied {count} mods ({} missing from catalog)",
+                                        missing.len()
+                                    ));
+                                }
                             }
                             Err(e) => {
                                 st.log(format!("Failed to apply modpack: {e:#}"));
