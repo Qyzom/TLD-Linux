@@ -57,7 +57,13 @@ impl AppState {
             .map(list_local_modpacks)
             .unwrap_or_default();
 
-        let http = build_http_client().expect("Failed to create HTTP client");
+        let http = match build_http_client() {
+            Ok(client) => client,
+            Err(err) => {
+                eprintln!("Failed to create configured HTTP client ({err}); falling back to default client");
+                reqwest::blocking::Client::new()
+            }
+        };
         let cache_dir = AppConfig::default_cache_dir().ok();
 
         let mut logs = Vec::new();
