@@ -148,7 +148,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     paths_group.add(&prefix_row);
     paths_group.add(&branch_row);
 
-    // 3. Preferences
+    // 4. Preferences
     let prefs_group = adw::PreferencesGroup::builder()
         .title("Preferences")
         .build();
@@ -168,7 +168,7 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
     prefs_group.add(&updates_switch);
     prefs_group.add(&modpacks_switch);
 
-    // 4. Diagnostics Log
+    // 5. Diagnostics Log
     let logs_group = adw::PreferencesGroup::builder()
         .title("Diagnostics Log")
         .build();
@@ -592,12 +592,11 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
         });
 
         let start_click = Rc::clone(&start);
-        reload_btn.connect_clicked(move |_| {
+        reload_btn.connect_clicked(move |btn| {
             if is_tld_running() {
-                let dialog = adw::MessageDialog::builder()
+                let dialog = adw::AlertDialog::builder()
                     .heading("Restart The Long Drive?")
                     .body("TLDLoader only reads the Mods folder when the game starts. Restart the game now to reload your mods? Any unsaved progress will be lost.")
-                    .modal(true)
                     .build();
                 dialog.add_response("cancel", "Cancel");
                 dialog.add_response("restart", "Restart Game");
@@ -605,13 +604,19 @@ pub fn build_page(state: &Rc<RefCell<AppState>>) -> gtk::Widget {
                 dialog.set_close_response("cancel");
                 dialog.set_default_response(Some("cancel"));
                 let start_resp = Rc::clone(&start_click);
-                dialog.connect_response(None, move |dlg: &adw::MessageDialog, response| {
-                    dlg.close();
-                    if response == "restart" {
-                        start_resp(true);
-                    }
-                });
-                dialog.present();
+                if let Some(parent) = btn.root().and_downcast::<gtk::Window>() {
+                    dialog.choose(&parent, gtk::gio::Cancellable::NONE, move |response| {
+                        if response == "restart" {
+                            start_resp(true);
+                        }
+                    });
+                } else {
+                    dialog.choose(btn, gtk::gio::Cancellable::NONE, move |response| {
+                        if response == "restart" {
+                            start_resp(true);
+                        }
+                    });
+                }
             } else {
                 start_click(false);
             }
