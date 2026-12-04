@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-1.0.0}"
+VERSION="${1:-1.0.3}"
 ARCH="${2:-x86_64}"
 BUILD_DATE="$(date -u +%Y-%m-%d)"
 

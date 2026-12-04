@@ -1,6 +1,6 @@
 [package]
 name = "tld-linux"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "Native Linux GTK4/Libadwaita mod loader and workshop manager for The Long Drive"
 license = "MIT"

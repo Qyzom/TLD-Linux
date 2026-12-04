@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-1.0.0}"
+VERSION="${1:-1.0.3}"
 ARCH="${2:-amd64}"
 
 PKG_DIR="target/deb-pkg"
