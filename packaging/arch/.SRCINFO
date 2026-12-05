@@ -1,0 +1,15 @@
+pkgbase = tld-linux
+	pkgdesc = Native Linux GTK4/Libadwaita mod loader and workshop manager for The Long Drive
+	pkgver = 1.0.3
+	pkgrel = 1
+	url = https://github.com/Qyzom/TheLongDrive-ModLoader-Linux
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cargo
+	depends = gtk4
+	depends = libadwaita
+	source = tld-linux-1.0.3.tar.gz::https://github.com/Qyzom/TheLongDrive-ModLoader-Linux/archive/refs/tags/v1.0.3.tar.gz
+	sha256sums = SKIP
+
+pkgname = tld-linux

@@ -3,20 +3,20 @@ pkgver=1.0.3
 pkgrel=1
 pkgdesc="Native Linux GTK4/Libadwaita mod loader and workshop manager for The Long Drive"
 arch=('x86_64' 'aarch64')
-url="https://github.com/Qyzom/TLD-Linux"
+url="https://github.com/Qyzom/TheLongDrive-ModLoader-Linux"
 license=('MIT')
 depends=('gtk4' 'libadwaita')
 makedepends=('cargo')
-source=("$pkgname-$pkgver.tar.gz::https://github.com/Qyzom/TLD-Linux/archive/refs/tags/v$pkgver.tar.gz")
+source=("$pkgname-$pkgver.tar.gz::https://github.com/Qyzom/TheLongDrive-ModLoader-Linux/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-    cd "$srcdir/$pkgname-$pkgver"
-    cargo build --release
+    cd "$srcdir/TheLongDrive-ModLoader-Linux-$pkgver"
+    cargo build --release --locked 2>/dev/null || cargo build --release
 }
 
 package() {
-    cd "$srcdir/$pkgname-$pkgver"
+    cd "$srcdir/TheLongDrive-ModLoader-Linux-$pkgver"
     install -Dm755 "target/release/tld-linux" "$pkgdir/usr/bin/tld-linux"
     install -Dm644 "packaging/linux/tld-linux.desktop" "$pkgdir/usr/share/applications/io.github.qyzom.TldLinux.desktop"
     install -Dm644 "assets/icons/tld-linux.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.qyzom.TldLinux.svg"

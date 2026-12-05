@@ -5,23 +5,48 @@
   <project_license>MIT</project_license>
   <name>TLD-Linux</name>
   <summary>Native Linux mod loader and workshop manager for The Long Drive</summary>
+  <developer id="io.github.qyzom">
+    <name>Qyzom</name>
+  </developer>
   <description>
     <p>
       TLD-Linux is a native GTK4 and Libadwaita mod loader, Steam Workshop browser, and modpack manager for The Long Drive running under Steam Proton on Linux.
     </p>
   </description>
+  <url type="homepage">https://github.com/Qyzom/TheLongDrive-ModLoader-Linux</url>
+  <url type="bugtracker">https://github.com/Qyzom/TheLongDrive-ModLoader-Linux/issues</url>
+  <url type="vcs-browser">https://github.com/Qyzom/TheLongDrive-ModLoader-Linux</url>
   <launchable type="desktop-id">io.github.qyzom.TldLinux.desktop</launchable>
   <provides>
     <binary>tld-linux</binary>
   </provides>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Workshop browser</caption>
+      <image>https://raw.githubusercontent.com/Qyzom/TheLongDrive-ModLoader-Linux/main/images/workshop.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Installed mods manager</caption>
+      <image>https://raw.githubusercontent.com/Qyzom/TheLongDrive-ModLoader-Linux/main/images/installed.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Modpacks manager</caption>
+      <image>https://raw.githubusercontent.com/Qyzom/TheLongDrive-ModLoader-Linux/main/images/modpacks.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Settings</caption>
+      <image>https://raw.githubusercontent.com/Qyzom/TheLongDrive-ModLoader-Linux/main/images/settings.png</image>
+    </screenshot>
+  </screenshots>
   <categories>
     <category>Game</category>
     <category>Utility</category>
   </categories>
   <releases>
-    <release version="@VERSION@" date="@DATE@">
+    <release version="1.0.3" date="2026-12-04">
+      <url type="details">https://github.com/Qyzom/TheLongDrive-ModLoader-Linux/releases/tag/v1.0.3</url>
       <description>
-        <p>TLD-Linux v@VERSION@ release.</p>
+        <p>TLD-Linux v1.0.3 release.</p>
       </description>
     </release>
   </releases>
