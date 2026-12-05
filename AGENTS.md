@@ -173,8 +173,7 @@ All updates to `README.md` must preserve the unified section order:
 3. `## Features`
 4. `## Installation` (Prebuilt Releases + Building from Source)
 5. `## Usage`
-6. `## Project Structure`
-7. `## License`
+6. `## License`
 
 Every documented feature, packaging target, and file path must match the actual codebase.
 

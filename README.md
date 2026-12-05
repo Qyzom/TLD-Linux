@@ -60,28 +60,6 @@ Requires Rust, GTK4 (`libgtk-4-dev`), and Libadwaita (`libadwaita-1-dev`).
 
 ---
 
-## Project Structure
-
-```text
-TLD-Linux/
-├── .github/workflows/release.yml      # CI (clippy + test) & multi-arch releases
-├── assets/                            # Icons, desktop entry, embedded loader assets
-├── images/                            # README screenshots
-├── packaging/                         # Arch PKGBUILD, DEB, RPM, AppImage scripts
-├── src/
-│   ├── core/                          # Config, mods, modpacks, patcher, steam, workshop
-│   ├── ui/                            # GTK4/Adwaita views & window state
-│   ├── lib.rs
-│   └── main.rs
-├── tests/core_tests.rs
-├── CHANGELOG.md
-├── AGENTS.md
-├── README.md
-└── LICENSE
-```
-
----
-
 ## License
 
 MIT License — see [LICENSE](LICENSE) for details.
